@@ -24,6 +24,52 @@ let queryTrx: mysql.Connection['query'] | undefined;
 
 let counterSavepointId = 1;
 
+type TrxRecord = { savepointSeq: number; lastSeq: number };
+let querySeq = 0;
+const openTrx = new Map<number, TrxRecord>();
+
+function newTrxRecord(): TrxRecord {
+  return { savepointSeq: -1, lastSeq: -1 };
+}
+
+function markSavepoint(record: TrxRecord, savepointId: number) {
+  record.savepointSeq = record.lastSeq = querySeq;
+  openTrx.set(savepointId, record);
+}
+
+function touchTrx(record: TrxRecord) {
+  record.lastSeq = querySeq;
+}
+
+export class MySQLTransactionTestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MySQLTransactionTestError';
+  }
+}
+
+export class ParallelTransactionConflictError extends MySQLTransactionTestError {
+  constructor(savepointId: number, otherSavepointId: number) {
+    super(
+      `Cannot rollback transaction of SAVEPOINT sp_${savepointId}: query of another parallel transaction (SAVEPOINT sp_${otherSavepointId}) ` +
+        'was executed after it and would be lost. Queries of parallel transactions must not interleave',
+    );
+    this.name = 'ParallelTransactionConflictError';
+  }
+}
+
+function rollbackConflict(savepointId: number, record: TrxRecord): ParallelTransactionConflictError | undefined {
+  if (record.savepointSeq < 0) {
+    return undefined;
+  }
+  for (const [id, other] of openTrx) {
+    if (id !== savepointId && other.lastSeq > record.savepointSeq) {
+      return new ParallelTransactionConflictError(savepointId, id);
+    }
+  }
+  return undefined;
+}
+
 let DEBUG = false;
 const logger = (...input) => (DEBUG ? console.log.apply(console.log, input) : {});
 
@@ -69,7 +115,7 @@ mysql.createPool = function (config) {
 
     proxyConnection.beginTransaction = function (...input: [callback: (err: mysql.QueryError | null) => void]) {
       if (!globalTrxConnection) {
-        throw new Error('Not found transaction');
+        throw new MySQLTransactionTestError('Not found transaction');
       }
 
       const savepointId = counterSavepointId++;
@@ -77,6 +123,7 @@ mysql.createPool = function (config) {
       // We will start transaction (call "savepoint") when first query was triggered
       // Briefly, we start transaction only at first query
       let isTrxBegun = false;
+      const record = newTrxRecord();
 
       proxyConnection.query = function (...input) {
         // if transaction not begun then executed "begin" or "start transaction" and call neccessary sql query
@@ -85,7 +132,7 @@ mysql.createPool = function (config) {
           logger('[Fake transaction]: Query', output[0]);
           const sql =
             output[0] && typeof output[0] !== 'string' && typeof output[0] !== 'function' && output[0].__sql__;
-          return queryTrx!(sql as string, (err) => {
+          const run = queryTrx!(sql as string, (err) => {
             if (err) {
               const cb = input.at(-1);
               return cb(err);
@@ -93,8 +140,12 @@ mysql.createPool = function (config) {
             isTrxBegun = true;
             options.onQuery!(input[0]);
             logger('[Fake transaction]: Query', input[0]);
-            return queryTrx!.apply(globalTrxConnection, input as any);
+            const result = queryTrx!.apply(globalTrxConnection, input as any);
+            touchTrx(record);
+            return result;
           });
+          markSavepoint(record, savepointId);
+          return run;
         }
 
         const firstParam = input[0];
@@ -115,18 +166,30 @@ mysql.createPool = function (config) {
           proxyConnection!.rollback(cb);
           return this;
         } else {
-          return queryTrx!.apply(globalTrxConnection, input as any);
+          const result = queryTrx!.apply(globalTrxConnection, input as any);
+          touchTrx(record);
+          return result;
         }
       };
 
       proxyConnection.commit = function (...input: [callback: (err: mysql.QueryError | null) => void]) {
         logger('==== FAKE commit ====');
+        openTrx.delete(savepointId);
         const output = addCustomSql('release', input, savepointId);
         return proxyConnection.query.apply(globalTrxConnection, output as any);
       };
 
       proxyConnection.rollback = function (...input: [callback: (err: mysql.QueryError | null) => void]) {
         logger('===== FAKE rollback =====');
+        const conflict = rollbackConflict(savepointId, record);
+        if (conflict) {
+          const cb = input.at(-1) as any;
+          if (typeof cb === 'function') {
+            return cb(conflict);
+          }
+          throw conflict;
+        }
+        openTrx.delete(savepointId);
         const output = addCustomSql('rollback', input, savepointId);
         return proxyConnection.query.apply(globalTrxConnection, output as any);
       };
@@ -197,6 +260,7 @@ mysql.createConnection = function (inputConfig) {
     // We will start transaction (call "savepoint") when first query was triggered.
     // Briefly, we start transaction only at first query
     let isTrxBegun = false;
+    const record = newTrxRecord();
 
     connection.query = connection.execute = function (...input) {
       if (!patchActivated) {
@@ -223,15 +287,19 @@ mysql.createConnection = function (inputConfig) {
           typeof firstParamForBeginTransaction !== 'string' &&
           typeof firstParamForBeginTransaction !== 'function' &&
           firstParamForBeginTransaction.__sql__;
-        return queryTrx(sql as string, (err) => {
+        const run = queryTrx(sql as string, (err) => {
           if (err) {
             return cb(err);
           }
           isTrxBegun = true;
           options.onQuery!(firstParam);
           logger('[Fake transaction]: Query', firstParam);
-          return queryTrx.apply(globalTrxConnection, input as any);
+          const result = queryTrx.apply(globalTrxConnection, input as any);
+          touchTrx(record);
+          return result;
         });
+        markSavepoint(record, savepointId);
+        return run;
       }
 
       const __sql__ = firstParam && firstParam.__sql__;
@@ -250,12 +318,15 @@ mysql.createConnection = function (inputConfig) {
       } else {
         options.onQuery!(firstParam);
         logger('[Fake transaction]: Query', firstParam);
-        return queryTrx!.apply(globalTrxConnection, input as any);
+        const result = queryTrx!.apply(globalTrxConnection, input as any);
+        touchTrx(record);
+        return result;
       }
     };
 
     connection.commit = function (...input: [callback?: (err: mysql.QueryError | null) => void]) {
       logger('==== FAKE commit ====');
+      openTrx.delete(savepointId);
       const output = addCustomSql('release', input, savepointId);
       const cbOrigin = output[output.length - 1];
       output[output.length - 1] = function (err, result) {
@@ -271,6 +342,15 @@ mysql.createConnection = function (inputConfig) {
 
     connection.rollback = function (...input: [callback?: (err: mysql.QueryError | null) => void]) {
       logger('===== FAKE rollback =====');
+      const conflict = rollbackConflict(savepointId, record);
+      if (conflict) {
+        const cb = input.at(-1) as any;
+        if (typeof cb === 'function') {
+          return cb(conflict);
+        }
+        throw conflict;
+      }
+      openTrx.delete(savepointId);
       const output = addCustomSql('rollback', input, savepointId);
       const cbOrigin = output[output.length - 1];
       output[output.length - 1] = function (err, result) {
@@ -334,6 +414,7 @@ export async function startTransaction({
       }
       globalTrxConnection?.destroy();
       globalTrxConnection = undefined;
+      openTrx.clear();
       patchActivated = false;
     },
   };
@@ -346,6 +427,7 @@ export function unPatch() {
     pool.getConnection = getConnectionOrigin;
   }
   globalTrxConnection = undefined;
+  openTrx.clear();
   patchActivated = false;
 }
 
@@ -368,7 +450,11 @@ async function initGlobalTrx({ connectionConfig }: { connectionConfig?: string |
 
   // save origin methods
   rollbackOrigin = globalTrxConnection.rollback;
-  queryTrx = globalTrxConnection.query.bind(globalTrxConnection);
+  const queryOrigin = globalTrxConnection.query.bind(globalTrxConnection);
+  queryTrx = function (...input) {
+    querySeq++;
+    return queryOrigin.apply(globalTrxConnection, input as any);
+  } as mysql.Connection['query'];
 
   globalTrxConnection.query = function (...input) {
     const firstParam = input[0];

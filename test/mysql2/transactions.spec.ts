@@ -1,4 +1,9 @@
-import { startTransaction, unPatch } from '../../src/mysql2';
+import {
+  startTransaction,
+  unPatch,
+  ParallelTransactionConflictError,
+  MySQLTransactionTestError,
+} from '../../src/mysql2';
 import MySQLClient from '../client/mysql2_client';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
@@ -50,6 +55,31 @@ describe('[mysql2]: queries with transaction', () => {
 
     const result2 = await mysqlClient.query(`SELECT * FROM ${dbName}.employee`);
     expect(result2).toHaveLength(3);
+  });
+
+  it('interleaved parallel transactions: rollback is rejected without data loss', async () => {
+    ({ rollback } = await startTransaction());
+    const trx1 = await mysqlClient.beginTransaction();
+    const trx2 = await mysqlClient.beginTransaction();
+
+    await trx2.query(
+      `INSERT INTO ${dbName}.employee SET first_name='Par2', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await trx1.query(
+      `INSERT INTO ${dbName}.employee SET first_name='Par1', last_name='Test', age=35, sex='man', income=23405`,
+    );
+
+    const err = await trx2.rollback().catch((e) => e);
+    expect(err).toBeInstanceOf(ParallelTransactionConflictError);
+    expect(err).toBeInstanceOf(MySQLTransactionTestError);
+
+    await trx1.commit();
+    const result: { first_name: string }[] = await mysqlClient.query(
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Par%'`,
+    );
+    expect(result.map((row) => row.first_name).sort()).toEqual(['Par1', 'Par2']);
+
+    await rollback();
   });
 
   it('insert: two parallel transcation, one commit, one rollback', async () => {

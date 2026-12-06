@@ -211,6 +211,8 @@ it('insert: two parallel transcation, one commit, one rollback', async () => {
 });
 ```
 
+The library enforces this rule: if a rollback would undo queries of another open parallel transaction (interleaved queries or broken LIFO order), the rollback is rejected with `ParallelTransactionConflictError` (subclass of the base library error `MySQLTransactionTestError`) instead of silently losing the other transaction's queries. So parallel transactions must not interleave queries: execute all queries of one transaction, then the other, and close them in LIFO order.
+
 ### Debug and Isolation Level
 Debug mode can be enabled with method `setDebug`:
 ```ts

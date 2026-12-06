@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.ParallelTransactionConflictError = exports.MySQLTransactionTestError = void 0;
 exports.startTransaction = startTransaction;
 exports.unPatch = unPatch;
 exports.setDebug = setDebug;
@@ -19,6 +20,44 @@ let releaseOrigin;
 let rollbackOrigin;
 let queryTrx;
 let counterSavepointId = 1;
+let querySeq = 0;
+const openTrx = new Map();
+function newTrxRecord() {
+    return { savepointSeq: -1, lastSeq: -1 };
+}
+function markSavepoint(record, savepointId) {
+    record.savepointSeq = record.lastSeq = querySeq;
+    openTrx.set(savepointId, record);
+}
+function touchTrx(record) {
+    record.lastSeq = querySeq;
+}
+class MySQLTransactionTestError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'MySQLTransactionTestError';
+    }
+}
+exports.MySQLTransactionTestError = MySQLTransactionTestError;
+class ParallelTransactionConflictError extends MySQLTransactionTestError {
+    constructor(savepointId, otherSavepointId) {
+        super(`Cannot rollback transaction of SAVEPOINT sp_${savepointId}: query of another parallel transaction (SAVEPOINT sp_${otherSavepointId}) ` +
+            'was executed after it and would be lost. Queries of parallel transactions must not interleave');
+        this.name = 'ParallelTransactionConflictError';
+    }
+}
+exports.ParallelTransactionConflictError = ParallelTransactionConflictError;
+function rollbackConflict(savepointId, record) {
+    if (record.savepointSeq < 0) {
+        return undefined;
+    }
+    for (const [id, other] of openTrx) {
+        if (id !== savepointId && other.lastSeq > record.savepointSeq) {
+            return new ParallelTransactionConflictError(savepointId, id);
+        }
+    }
+    return undefined;
+}
 let DEBUG = false;
 const logger = (...input) => (DEBUG ? console.log.apply(console.log, input) : {});
 mysql_1.default.createPool = function (config) {
@@ -61,20 +100,21 @@ mysql_1.default.createPool = function (config) {
         };
         proxyConnection.beginTransaction = function (...input) {
             if (!globalTrxConnection) {
-                throw new Error('Not found transaction');
+                throw new MySQLTransactionTestError('Not found transaction');
             }
             const savepointId = counterSavepointId++;
             const output = addCustomSql('savepoint', input, savepointId);
             // We will start transaction (call "savepoint") when first query was triggered
             // Briefly, we start transaction only at first query
             let isTrxBegun = false;
+            const record = newTrxRecord();
             proxyConnection.query = function (...input) {
                 // if transaction not begun then executed "begin" or "start transaction" and call neccessary sql query
                 if (!isTrxBegun) {
                     options.onQuery(output[0]);
                     logger('[Fake transaction]: Query', output[0]);
                     const sql = output[0] && typeof output[0] !== 'string' && typeof output[0] !== 'function' && output[0].__sql__;
-                    return queryTrx(sql, (err) => {
+                    const run = queryTrx(sql, (err) => {
                         if (err) {
                             const cb = input.at(-1);
                             return cb(err);
@@ -82,8 +122,12 @@ mysql_1.default.createPool = function (config) {
                         isTrxBegun = true;
                         options.onQuery(input[0]);
                         logger('[Fake transaction]: Query', input[0]);
-                        return queryTrx.apply(globalTrxConnection, input);
+                        const result = queryTrx.apply(globalTrxConnection, input);
+                        touchTrx(record);
+                        return result;
                     });
+                    markSavepoint(record, savepointId);
+                    return run;
                 }
                 const firstParam = input[0];
                 options.onQuery(firstParam);
@@ -104,16 +148,28 @@ mysql_1.default.createPool = function (config) {
                     return this;
                 }
                 else {
-                    return queryTrx.apply(globalTrxConnection, input);
+                    const result = queryTrx.apply(globalTrxConnection, input);
+                    touchTrx(record);
+                    return result;
                 }
             };
             proxyConnection.commit = function (...input) {
                 logger('==== FAKE commit ====');
+                openTrx.delete(savepointId);
                 const output = addCustomSql('release', input, savepointId);
                 return proxyConnection.query.apply(globalTrxConnection, output);
             };
             proxyConnection.rollback = function (...input) {
                 logger('===== FAKE rollback =====');
+                const conflict = rollbackConflict(savepointId, record);
+                if (conflict) {
+                    const cb = input.at(-1);
+                    if (typeof cb === 'function') {
+                        return cb(conflict);
+                    }
+                    throw conflict;
+                }
+                openTrx.delete(savepointId);
                 const output = addCustomSql('rollback', input, savepointId);
                 return proxyConnection.query.apply(globalTrxConnection, output);
             };
@@ -173,6 +229,7 @@ mysql_1.default.createConnection = function (uri) {
         // We will start transaction (call "savepoint") when first query was triggered
         // Briefly, we start transaction only at first query
         let isTrxBegun = false;
+        const record = newTrxRecord();
         connection.query = function (...input) {
             if (!patchActivated) {
                 return queryOrigin.apply(connection, input);
@@ -195,15 +252,19 @@ mysql_1.default.createConnection = function (uri) {
                     typeof firstParamForBeginTransaction !== 'string' &&
                     typeof firstParamForBeginTransaction !== 'function' &&
                     firstParamForBeginTransaction.__sql__;
-                return queryGlobalTrx(sql, (err) => {
+                const run = queryGlobalTrx(sql, (err) => {
                     if (err) {
                         return cb(err);
                     }
                     isTrxBegun = true;
                     options.onQuery(firstParam);
                     logger('[Fake transaction]: Query', firstParam);
-                    return queryGlobalTrx.apply(globalTrxConnection, input);
+                    const result = queryGlobalTrx.apply(globalTrxConnection, input);
+                    touchTrx(record);
+                    return result;
                 });
+                markSavepoint(record, savepointId);
+                return run;
             }
             const __sql__ = firstParam && firstParam.__sql__;
             if (__sql__) {
@@ -221,11 +282,14 @@ mysql_1.default.createConnection = function (uri) {
             else {
                 options.onQuery(firstParam);
                 logger('[Fake transaction]: Query', firstParam);
-                return queryGlobalTrx.apply(globalTrxConnection, input);
+                const result = queryGlobalTrx.apply(globalTrxConnection, input);
+                touchTrx(record);
+                return result;
             }
         };
         connection.commit = function (...input) {
             logger('==== FAKE commit ====');
+            openTrx.delete(savepointId);
             const output = addCustomSql('release', input, savepointId);
             const cbOrigin = output[output.length - 1];
             output[output.length - 1] = function (err, result) {
@@ -241,6 +305,15 @@ mysql_1.default.createConnection = function (uri) {
         };
         connection.rollback = function (...input) {
             logger('===== FAKE rollback =====');
+            const conflict = rollbackConflict(savepointId, record);
+            if (conflict) {
+                const cb = input.at(-1);
+                if (typeof cb === 'function') {
+                    return cb(conflict);
+                }
+                throw conflict;
+            }
+            openTrx.delete(savepointId);
             const output = addCustomSql('rollback', input, savepointId);
             const cbOrigin = output[output.length - 1];
             output[output.length - 1] = function (err, result) {
@@ -297,6 +370,7 @@ async function startTransaction({ isolationLevel, onQuery, } = {}) {
             }
             globalTrxConnection?.destroy();
             globalTrxConnection = undefined;
+            openTrx.clear();
             patchActivated = false;
         },
     };
@@ -308,6 +382,7 @@ function unPatch() {
         pool.getConnection = getConnectionOrigin;
     }
     globalTrxConnection = undefined;
+    openTrx.clear();
     patchActivated = false;
 }
 function setDebug(debugMode) {
@@ -323,7 +398,11 @@ async function initGlobalTrx({ connectionConfig } = {}) {
     globalTrxConnection.release = () => undefined;
     // save origin methods
     rollbackOrigin = globalTrxConnection.rollback.bind(globalTrxConnection);
-    queryTrx = globalTrxConnection.query.bind(globalTrxConnection);
+    const queryOrigin = globalTrxConnection.query.bind(globalTrxConnection);
+    queryTrx = function (...input) {
+        querySeq++;
+        return queryOrigin.apply(globalTrxConnection, input);
+    };
     globalTrxConnection.query = function (...input) {
         const firstParam = input[0];
         const __sql__ = firstParam && firstParam.__sql__;

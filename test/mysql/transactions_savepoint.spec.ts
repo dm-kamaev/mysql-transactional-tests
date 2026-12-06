@@ -1,4 +1,9 @@
-import { startTransaction, unPatch } from '../../src/mysql';
+import {
+  startTransaction,
+  unPatch,
+  ParallelTransactionConflictError,
+  MySQLTransactionTestError,
+} from '../../src/mysql';
 import mysql from 'mysql';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
@@ -70,6 +75,34 @@ describe('[mysql]: rollback to savepoint (createConnection)', () => {
     );
     expect(result).toHaveLength(1);
     expect(result[0].first_name).toBe('Sav2');
+    connection1.end();
+    connection2.end();
+  });
+
+  it('interleaved parallel transactions: rollback is rejected without data loss', async () => {
+    const connection1 = mysql.createConnection(mysqlConfig);
+    const connection2 = mysql.createConnection(mysqlConfig);
+    await q(connection1, 'START TRANSACTION;');
+    await q(connection2, 'START TRANSACTION;');
+    await q(
+      connection2,
+      `INSERT INTO ${dbName}.employee SET first_name='Par2', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await q(
+      connection1,
+      `INSERT INTO ${dbName}.employee SET first_name='Par1', last_name='Test', age=35, sex='man', income=23405`,
+    );
+
+    const err = await q(connection2, 'ROLLBACK;').catch((e) => e);
+    expect(err).toBeInstanceOf(ParallelTransactionConflictError);
+    expect(err).toBeInstanceOf(MySQLTransactionTestError);
+
+    await q(connection1, 'COMMIT;');
+    const result = await q<{ first_name: string }[]>(
+      connection1,
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Par%'`,
+    );
+    expect(result.map((row) => row.first_name).sort()).toEqual(['Par1', 'Par2']);
     connection1.end();
     connection2.end();
   });
