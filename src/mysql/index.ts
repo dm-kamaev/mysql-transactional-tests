@@ -402,9 +402,7 @@ export async function startTransaction({
   isolationLevel,
   onQuery,
 }: { isolationLevel?: IsolationLevel; onQuery?: (input: string | mysql.QueryOptions) => void } = {}) {
-  if (isolationLevel) {
-    options.isolationLevel = isolationLevel;
-  }
+  options.isolationLevel = isolationLevel;
   options.onQuery = onQuery || function () {};
 
   patchActivated = true;

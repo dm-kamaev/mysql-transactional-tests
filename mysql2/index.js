@@ -348,9 +348,7 @@ mysql2_1.default.createConnection = function (inputConfig) {
     return connection;
 };
 async function startTransaction({ isolationLevel, onQuery, } = {}) {
-    if (isolationLevel) {
-        options.isolationLevel = isolationLevel;
-    }
+    options.isolationLevel = isolationLevel;
     options.onQuery = onQuery || function () { };
     patchActivated = true;
     return {
