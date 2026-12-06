@@ -28,7 +28,8 @@ export type KyselyClient = Kysely<Database>;
 export default function (config) {
   // if (!dialect) {
   const dialect = new MysqlDialect({
-    pool: createPool(config),
+    // mysql2 3.26 typings are not structurally compatible with kysely's MysqlPool
+    pool: createPool(config) as any,
   });
   // }
 

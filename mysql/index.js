@@ -3,9 +3,11 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setDebug = exports.unPatch = exports.startTransaction = void 0;
+exports.startTransaction = startTransaction;
+exports.unPatch = unPatch;
+exports.setDebug = setDebug;
 const mysql_1 = __importDefault(require("mysql"));
-const lib_1 = require("../lib");
+const lib_1 = require("./lib");
 const options = {};
 let patchActivated = false;
 const createPoolOrigin = mysql_1.default.createPool;
@@ -110,7 +112,6 @@ mysql_1.default.createPool = function (config) {
                 const output = addCustomSql('rollback', input, savepointId);
                 return proxyConnection.query.apply(globalTrxConnection, output);
             };
-            // eslint-disable-next-line no-unused-vars
             const cb = input.at(-1);
             return cb();
         };
@@ -253,9 +254,7 @@ mysql_1.default.createConnection = function (uri) {
     };
     return connection;
 };
-async function startTransaction({ isolationLevel, onQuery,
-// eslint-disable-next-line no-unused-vars
- } = {}) {
+async function startTransaction({ isolationLevel, onQuery, } = {}) {
     if (isolationLevel) {
         options.isolationLevel = isolationLevel;
     }
@@ -283,7 +282,6 @@ async function startTransaction({ isolationLevel, onQuery,
         },
     };
 }
-exports.startTransaction = startTransaction;
 function unPatch() {
     mysql_1.default.createConnection = createConnectionOrigin;
     mysql_1.default.createPool = createPoolOrigin;
@@ -293,11 +291,9 @@ function unPatch() {
     globalTrxConnection = undefined;
     patchActivated = false;
 }
-exports.unPatch = unPatch;
 function setDebug(debugMode) {
     DEBUG = debugMode;
 }
-exports.setDebug = setDebug;
 async function initGlobalTrx({ connectionConfig } = {}) {
     globalTrxConnection = await createGlobalTrx(!connectionConfig
         ? { getConnection: getConnectionOrigin }
@@ -371,7 +367,7 @@ function addCustomSql(commandType, input, savepointId) {
     else {
         command = 'ROLLBACK TO SAVEPOINT';
     }
-    let output = [];
+    let output;
     if (input.length === 2 && input[0] && typeof input[0] === 'object') {
         output = [{ ...input[0], __sql__: `${command} sp_${savepointId}` }, input[1]];
     }

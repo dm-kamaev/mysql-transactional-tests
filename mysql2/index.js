@@ -3,9 +3,11 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setDebug = exports.unPatch = exports.startTransaction = void 0;
+exports.startTransaction = startTransaction;
+exports.unPatch = unPatch;
+exports.setDebug = setDebug;
 const mysql2_1 = __importDefault(require("mysql2"));
-const lib_1 = require("../lib");
+const lib_1 = require("./lib");
 const options = {};
 let patchActivated = false;
 const createPoolOrigin = mysql2_1.default.createPool;
@@ -142,9 +144,9 @@ mysql2_1.default.createConnection = function (inputConfig) {
             .catch((err) => console.error('createConnection: ', err));
         return this;
     };
-    const queryBeforeStartTrx = (connection.query = connection.execute);
+    const queryBeforeStartTrx = (connection.query =
+        connection.execute);
     const beginTransactionOrigin = connection.beginTransaction;
-    // eslint-disable-next-line no-unused-vars
     connection.beginTransaction = function (...input) {
         if (!patchActivated) {
             return beginTransactionOrigin.apply(connection, input);
@@ -253,9 +255,7 @@ mysql2_1.default.createConnection = function (inputConfig) {
     };
     return connection;
 };
-async function startTransaction({ isolationLevel, onQuery,
-// eslint-disable-next-line no-unused-vars
- } = {}) {
+async function startTransaction({ isolationLevel, onQuery, } = {}) {
     if (isolationLevel) {
         options.isolationLevel = isolationLevel;
     }
@@ -283,7 +283,6 @@ async function startTransaction({ isolationLevel, onQuery,
         },
     };
 }
-exports.startTransaction = startTransaction;
 function unPatch() {
     mysql2_1.default.createConnection = createConnectionOrigin;
     mysql2_1.default.createPool = createPoolOrigin;
@@ -293,11 +292,9 @@ function unPatch() {
     globalTrxConnection = undefined;
     patchActivated = false;
 }
-exports.unPatch = unPatch;
 function setDebug(debugMode) {
     DEBUG = debugMode;
 }
-exports.setDebug = setDebug;
 async function initGlobalTrx({ connectionConfig } = {}) {
     globalTrxConnection = await createGlobalTrx(!connectionConfig
         ? { getConnection: getConnectionOrigin }
@@ -371,7 +368,7 @@ function addCustomSql(commandType, input, savepointId) {
     else {
         command = 'ROLLBACK TO SAVEPOINT';
     }
-    let output = [];
+    let output;
     if (input.length === 2 && input[0] && typeof input[0] === 'object') {
         output = [{ ...input[0], __sql__: `${command} sp_${savepointId}` }, input[1]];
     }

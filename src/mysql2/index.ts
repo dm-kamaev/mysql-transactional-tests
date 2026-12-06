@@ -1,5 +1,5 @@
 import mysql from 'mysql2';
-import { extractSqlQuery, getAllPropsOfObj, IsolationLevel } from '../lib';
+import { extractSqlQuery, getAllPropsOfObj, IsolationLevel } from './lib';
 
 type QueryOptions =
   | [options?: mysql.QueryOptions | undefined, callback?: ((err: mysql.QueryError) => void) | undefined]
@@ -164,11 +164,12 @@ mysql.createConnection = function (inputConfig) {
       .catch((err) => console.error('createConnection: ', err)) as unknown as mysql.Query;
     return this;
   };
-  const queryBeforeStartTrx = (connection.query = connection.execute);
+  const queryBeforeStartTrx = (connection.query =
+    connection.execute as unknown as typeof connection.query) as unknown as typeof connection.query &
+    typeof connection.execute;
 
   const beginTransactionOrigin = connection.beginTransaction;
 
-  // eslint-disable-next-line no-unused-vars
   connection.beginTransaction = function (...input: [callback: (err: mysql.QueryError | null) => void]) {
     if (!patchActivated) {
       return beginTransactionOrigin.apply(connection, input as any);
@@ -290,7 +291,6 @@ mysql.createConnection = function (inputConfig) {
 export async function startTransaction({
   isolationLevel,
   onQuery,
-  // eslint-disable-next-line no-unused-vars
 }: { isolationLevel?: IsolationLevel; onQuery?: (input: string | mysql.QueryOptions) => void } = {}) {
   if (isolationLevel) {
     options.isolationLevel = isolationLevel;
@@ -426,7 +426,7 @@ function addCustomSql(
   } else {
     command = 'ROLLBACK TO SAVEPOINT';
   }
-  let output: QueryOptionsPatched = [];
+  let output: QueryOptionsPatched;
   if (input.length === 2 && input[0] && typeof input[0] === 'object') {
     output = [{ ...input[0], __sql__: `${command} sp_${savepointId}` }, input[1]];
   } else {

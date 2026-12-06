@@ -35,13 +35,13 @@ build: lint
 	rm -rf mysql mysql2;
 	echo "Building MySQL ===>";
 	npx tsc -p tsconfig.mysql.json;
-	mv mysql/mysql/* mysql;
-	rm -rf mysql/mysql;
+	# mv mysql/mysql/* mysql;
+	# rm -rf mysql/mysql;
 
 	echo "Building MySQL2 ===>";
 	npx tsc -p tsconfig.mysql2.json;
-	mv mysql2/mysql2/* mysql2;
-	rm -rf mysql2/mysql2;
+	# mv mysql2/mysql2/* mysql2;
+	# rm -rf mysql2/mysql2;
 
 
 .PHONY: test

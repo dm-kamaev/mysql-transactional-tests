@@ -1,7 +1,7 @@
 import { startTransaction, unPatch } from '../../src/mysql2';
 import { Employee } from '../client/Employee.mikroorm.entity';
 import mikroORMClient, { EM } from '../client/mikroorm_client';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
 
 describe('[mikroorm]: transaction per test', () => {

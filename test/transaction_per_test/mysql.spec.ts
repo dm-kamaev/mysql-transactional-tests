@@ -1,6 +1,6 @@
 import { startTransaction, unPatch } from '../../src/mysql';
 import MySQLClient from '../client/mysql_client';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
 
 const dbName = mysqlConfig.database;

@@ -1,6 +1,6 @@
 import { startTransaction, unPatch } from '../../src/mysql2';
 import sequelizeClient, { Sequelize } from '../client/sequelize_client';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
 
 describe('[sequelize]: transaction per test', () => {

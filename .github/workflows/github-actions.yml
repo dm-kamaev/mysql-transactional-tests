@@ -13,11 +13,11 @@ jobs:
             - '3306:3306'
         options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
-      - run: npm i -D
+          node-version: '24'
+      - run: npm ci
       - run: mysql -h 127.0.0.1 --port 3306 -u root -ptest -e 'CREATE DATABASE IF NOT EXISTS Test;'
       - run: mysql -h 127.0.0.1 -u root -ptest Test < test/migration.sql
       - run: mysql -h 127.0.0.1 -u root -ptest Test -e "ALTER USER 'root'@'%' IDENTIFIED WITH mysql_native_password BY 'test';FLUSH PRIVILEGES;"

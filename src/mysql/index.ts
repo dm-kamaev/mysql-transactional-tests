@@ -1,5 +1,5 @@
 import mysql from 'mysql';
-import { extractSqlQuery, getAllPropsOfObj, IsolationLevel } from '../lib';
+import { extractSqlQuery, getAllPropsOfObj, IsolationLevel } from './lib';
 
 type QueryOptions =
   | [options?: mysql.QueryOptions | undefined, callback?: ((err: mysql.MysqlError) => void) | undefined]
@@ -141,7 +141,6 @@ mysql.createPool = function (config: string | mysql.PoolConfig) {
         return proxyConnection.query.apply(globalTrxConnection, output as any);
       };
 
-      // eslint-disable-next-line no-unused-vars
       const cb = input.at(-1)! as (err?: mysql.MysqlError) => void;
       return cb();
     };
@@ -305,7 +304,6 @@ mysql.createConnection = function (uri: string | mysql.ConnectionConfig) {
 export async function startTransaction({
   isolationLevel,
   onQuery,
-  // eslint-disable-next-line no-unused-vars
 }: { isolationLevel?: IsolationLevel; onQuery?: (input: string | mysql.QueryOptions) => void } = {}) {
   if (isolationLevel) {
     options.isolationLevel = isolationLevel;
@@ -441,7 +439,7 @@ function addCustomSql(
   } else {
     command = 'ROLLBACK TO SAVEPOINT';
   }
-  let output: QueryOptionsPatched = [];
+  let output: QueryOptionsPatched;
   if (input.length === 2 && input[0] && typeof input[0] === 'object') {
     output = [{ ...input[0], __sql__: `${command} sp_${savepointId}` }, input[1]];
   } else {

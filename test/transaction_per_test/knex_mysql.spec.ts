@@ -1,6 +1,6 @@
 import { startTransaction, unPatch } from '../../src/mysql';
 import knexClient from '../client/knex_mysql_client';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
 
 const mysqlClient = knexClient(mysqlConfig);

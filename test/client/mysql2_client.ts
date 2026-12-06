@@ -54,7 +54,6 @@ export default class MySQL2Client {
 
 class Trx {
   private _status: 'pending' | 'commited' | 'rollbacked' | 'error' = 'pending';
-  // eslint-disable-next-line no-unused-vars
   constructor(public readonly connection: mysql.PoolConnection) {}
 
   query(options: string | mysql.QueryOptions, values?: any) {

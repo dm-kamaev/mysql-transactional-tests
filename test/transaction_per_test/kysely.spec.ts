@@ -1,7 +1,7 @@
 import { startTransaction, unPatch } from '../../src/mysql2';
 import kyselyClient from '../client/kysely_client';
 import { sql } from 'kysely';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
 
 const mysqlClient = kyselyClient(mysqlConfig);

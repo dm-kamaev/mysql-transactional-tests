@@ -1,7 +1,7 @@
 import { startTransaction, unPatch } from '../../src/mysql';
 import { Employee } from '../client/Employee.typeorm.entity';
 import typeORMClient, { DataSource } from '../client/typeorm_client';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
 
 describe('[typeorm]: transaction per test', () => {
@@ -51,7 +51,7 @@ describe('[typeorm]: transaction per test', () => {
 
   it('delete', async () => {
     const employeeRepo = mysqlClient.getRepository(Employee);
-    await employeeRepo.delete({});
+    await employeeRepo.createQueryBuilder().delete().from(Employee).execute();
     const result = await employeeRepo.find();
     expect(result).toHaveLength(0);
   });

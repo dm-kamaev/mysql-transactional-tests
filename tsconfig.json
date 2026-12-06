@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    // shortcut: moduleResolution "Node" (node10) stops working in TypeScript 7, switch to "Node16" when upgrading
+    "ignoreDeprecations": "6.0",
     "target": "es2022",
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,

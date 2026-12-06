@@ -1,0 +1,14 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "MySQL Transactional Tests",
+  "description": "Wraps each test in a transaction for MySQL databases by patching the mysql and mysql2 drivers: every query runs inside one global transaction that is rolled back after the test, so all database changes disappear without cleanup. Works with Knex, Kysely, Sequelize, TypeORM, MikroORM, and any other database client or ORM built on mysql or mysql2.",
+  "excludeFolders": [".github", "coverage", "temp", "test", "mysql", "mysql2"],
+  "excludeFiles": ["Makefile", "package-lock.json"],
+  "rules": [
+    "Import mysql-transactional-tests/mysql (or mysql-transactional-tests/mysql2) before importing the database client or ORM, otherwise the driver is not patched",
+    "startTransaction() opens the global transaction for a test and returns { rollback } which must be called after the test",
+    "Transactions in user code become savepoints: BEGIN/START TRANSACTION is replaced with SAVEPOINT, COMMIT with RELEASE SAVEPOINT, ROLLBACK with ROLLBACK TO SAVEPOINT",
+    "All queries use a single connection, so parallel transactions must be closed in LIFO order (last opened, first closed); unordered parallel commit/rollback can raise errors",
+    "setDebug(true) logs the generated SQL, startTransaction({ isolationLevel }) sets the transaction isolation level, unPatch() restores the original driver"
+  ]
+}
