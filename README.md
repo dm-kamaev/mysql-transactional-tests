@@ -1,6 +1,6 @@
 # MySQL Transactional tests
 
-[![Actions Status](https://github.com/dm-kamaev/mysql-transactional-tests/workflows/Build/badge.svg)](https://github.com/dm-kamaev/mysql-transactional-tests/actions) ![Coverage](https://github.com/dm-kamaev/mysql-transactional-tests/blob/master/coverage/badge-statements.svg)
+[![npm version](https://img.shields.io/npm/v/mysql-transactional-tests.svg)](https://www.npmjs.com/package/mysql-transactional-tests) [![Build](https://github.com/dm-kamaev/mysql-transactional-tests/actions/workflows/github-actions.yml/badge.svg)](https://github.com/dm-kamaev/mysql-transactional-tests/actions) ![Coverage](https://github.com/dm-kamaev/mysql-transactional-tests/blob/master/coverage/badge-statements.svg) [![Context7](https://img.shields.io/badge/Docs-Context7-0b2540)](https://context7.com/dm-kamaev/mysql-transactional-tests)
 
 This library patches drivers [mysql](https://www.npmjs.com/package/mysql) and [mysql2](https://www.npmjs.com/package/mysql2) to allow implementation of transactional tests as it's done in [Ruby on Rails](https://guides.rubyonrails.org/testing.html#testing-parallel-transactions), [Laravel](https://laravel.com/docs/5.4/database-testing#using-transactions) and [Spring](https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/tx.html).
 
