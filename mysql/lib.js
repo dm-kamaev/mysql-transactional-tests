@@ -19,5 +19,9 @@ function getAllPropsOfObj(obj) {
     return Array.from(set);
 }
 function extractSqlQuery(input) {
-    return (typeof input === 'string' ? input : input.sql).trim().toUpperCase();
+    // ORMs (e.g. sequelize) send statements with trailing semicolons; strip them so SQL checks match
+    return (typeof input === 'string' ? input : input.sql)
+        .trim()
+        .toUpperCase()
+        .replace(/[\s;]+$/, '');
 }

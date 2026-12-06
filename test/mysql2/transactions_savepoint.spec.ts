@@ -1,0 +1,76 @@
+import { startTransaction, unPatch } from '../../src/mysql2';
+import mysql from 'mysql2';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const mysqlConfig = require('../mysql.config.json');
+
+function q<T = unknown>(connection: mysql.Connection, sql: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    connection.query(sql, (err, rows) => (err ? reject(err) : resolve(rows as T)));
+  });
+}
+
+describe('[mysql2]: rollback to savepoint (createConnection)', () => {
+  let rollback: () => Promise<void>;
+  const dbName = mysqlConfig.database;
+
+  beforeEach(async () => {
+    ({ rollback } = await startTransaction());
+  });
+
+  afterEach(async () => {
+    await rollback();
+  });
+
+  afterAll(() => {
+    unPatch();
+  });
+
+  it('rollback to savepoint undoes only queries after savepoint', async () => {
+    const connection = mysql.createConnection(mysqlConfig);
+    await q(connection, 'START TRANSACTION;');
+    await q(
+      connection,
+      `INSERT INTO ${dbName}.employee SET first_name='Sav1', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await q(connection, 'SAVEPOINT manual_sav;');
+    await q(
+      connection,
+      `INSERT INTO ${dbName}.employee SET first_name='Sav2', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await q(connection, 'ROLLBACK TO SAVEPOINT manual_sav;');
+
+    const result = await q<{ first_name: string }[]>(
+      connection,
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Sav%'`,
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].first_name).toBe('Sav1');
+    connection.end();
+  });
+
+  it('two parallel transactions, one commit, one rollback', async () => {
+    const connection1 = mysql.createConnection(mysqlConfig);
+    const connection2 = mysql.createConnection(mysqlConfig);
+    await q(connection1, 'START TRANSACTION;');
+    await q(connection2, 'START TRANSACTION;');
+    await q(
+      connection1,
+      `INSERT INTO ${dbName}.employee SET first_name='Sav2', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await q(
+      connection2,
+      `INSERT INTO ${dbName}.employee SET first_name='Sav3', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await q(connection2, 'ROLLBACK;');
+    await q(connection1, 'COMMIT;');
+
+    const result = await q<{ first_name: string }[]>(
+      connection1,
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Sav%'`,
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].first_name).toBe('Sav2');
+    connection1.end();
+    connection2.end();
+  });
+});

@@ -37,7 +37,11 @@ mysql.createPool = function (config) {
     }
 
     if (!globalTrxConnection) {
-      await initGlobalTrx();
+      try {
+        await initGlobalTrx();
+      } catch (err) {
+        return cb(err as mysql.QueryError, null as unknown as mysql.PoolConnection);
+      }
     }
 
     const proxyConnection = {} as mysql.PoolConnection;
@@ -101,7 +105,7 @@ mysql.createPool = function (config) {
           firstParam.sql = __sql__;
         }
 
-        const sql = (typeof firstParam === 'string' ? firstParam : firstParam.sql).trim().toUpperCase();
+        const sql = extractSqlQuery(firstParam);
         const cb = input.at(-1);
         if (sql.startsWith('COMMIT')) {
           proxyConnection!.commit(cb);
@@ -161,7 +165,15 @@ mysql.createConnection = function (inputConfig) {
           globalTrxConnection!.query.apply(globalTrxConnection, input as any);
         }
       })
-      .catch((err) => console.error('createConnection: ', err)) as unknown as mysql.Query;
+      .catch((err) => {
+        const cb = input.at(-1);
+        if (typeof cb === 'function') {
+          // eslint-disable-next-line promise/no-callback-in-promise
+          return cb(err);
+        } else {
+          console.error('createConnection: ', err);
+        }
+      }) as unknown as mysql.Query;
     return this;
   };
   const queryBeforeStartTrx = (connection.query =
@@ -170,7 +182,7 @@ mysql.createConnection = function (inputConfig) {
 
   const beginTransactionOrigin = connection.beginTransaction;
 
-  connection.beginTransaction = function (...input: [callback: (err: mysql.QueryError | null) => void]) {
+  connection.beginTransaction = async function (...input: [callback: (err: mysql.QueryError | null) => void]) {
     if (!patchActivated) {
       return beginTransactionOrigin.apply(connection, input as any);
     }
@@ -232,7 +244,7 @@ mysql.createConnection = function (inputConfig) {
       if (sql.startsWith('COMMIT')) {
         connection.commit(cb);
         return this;
-      } else if (sql.startsWith('ROLLBACK')) {
+      } else if (/^ROLLBACK$/.test(sql)) {
         connection.rollback(cb);
         return this;
       } else {
@@ -281,8 +293,13 @@ mysql.createConnection = function (inputConfig) {
     };
 
     const cb: any = input.at(-1)!;
-    // eslint-disable-next-line promise/no-callback-in-promise
-    return p.then(() => cb());
+
+    try {
+      await p;
+    } catch (err) {
+      return cb(err);
+    }
+    return cb();
   };
 
   return connection;

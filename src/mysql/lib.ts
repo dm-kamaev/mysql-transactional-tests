@@ -18,5 +18,9 @@ export function getAllPropsOfObj(obj) {
 }
 
 export function extractSqlQuery(input: { sql: string } | string) {
-  return (typeof input === 'string' ? input : input.sql).trim().toUpperCase();
+  // ORMs (e.g. sequelize) send statements with trailing semicolons; strip them so SQL checks match
+  return (typeof input === 'string' ? input : input.sql)
+    .trim()
+    .toUpperCase()
+    .replace(/[\s;]+$/, '');
 }
