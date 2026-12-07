@@ -106,4 +106,19 @@ describe('[mysql2]: rollback to savepoint (createConnection)', () => {
     connection1.end();
     connection2.end();
   });
+
+  it('works when connection methods are called without callback', async () => {
+    const connection = mysql.createConnection(mysqlConfig);
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    await expect((connection.beginTransaction as unknown as () => Promise<void>)()).resolves.toBeUndefined();
+    await q(connection, 'SELECT 1');
+    connection.commit();
+    await q(connection, 'SELECT 2');
+
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+    connection.end();
+  });
 });

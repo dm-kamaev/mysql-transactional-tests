@@ -109,6 +109,28 @@ describe('[mysql]: queries with transaction', () => {
     expect(result2).toHaveLength(3);
   });
 
+  it('starts one shared transaction for concurrent first queries', async () => {
+    ({ rollback } = await startTransaction());
+    const internalPool = (mysqlClient as unknown as { _pool: { _allConnections: { length: number } } })._pool;
+
+    await Promise.all([mysqlClient.query('SELECT 1'), mysqlClient.query('SELECT 2')]);
+
+    expect(internalPool._allConnections.length).toBe(1);
+    await rollback();
+    expect(internalPool._allConnections.length).toBe(0);
+  });
+
+  it('works when pool connection methods are called without callback', async () => {
+    ({ rollback } = await startTransaction());
+    const conn = await mysqlClient.getConnection({ autoRelease: false });
+
+    expect(() => conn.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')).not.toThrow();
+    expect(() => conn.query('BEGIN')).not.toThrow();
+
+    await conn.q('SELECT 1');
+    await rollback();
+  });
+
   // it('insert: two parallel transcation, one commit, one rollback. inverse close', async () => {
   //   const trx1 = await mysqlClient.beginTransaction();
   //   const trx2 = await mysqlClient.beginTransaction();

@@ -18,6 +18,7 @@ const createConnectionOrigin = mysql.createConnection;
 let pool: mysql.Pool | undefined;
 let getConnectionOrigin: mysql.Pool['getConnection'] | undefined;
 let globalTrxConnection: mysql.PoolConnection | undefined;
+let initPromise: Promise<void> | undefined;
 let releaseOrigin: () => void | undefined;
 let rollbackOrigin: mysql.Connection['rollback'] | undefined;
 let queryTrx: mysql.Connection['query'] | undefined;
@@ -84,7 +85,7 @@ mysql.createPool = function (config) {
 
     if (!globalTrxConnection) {
       try {
-        await initGlobalTrx();
+        await ensureGlobalTrx();
       } catch (err) {
         return cb(err as mysql.QueryError, null as unknown as mysql.PoolConnection);
       }
@@ -105,7 +106,10 @@ mysql.createPool = function (config) {
         proxyConnection!.beginTransaction(cb);
         return this;
       } else if (/TRANSACTION\s+ISOLATION\s+LEVEL/.test(sql)) {
-        cb();
+        if (typeof cb === 'function') {
+          cb();
+          return this;
+        }
         return this;
       } else {
         options.onQuery!(input[0]);
@@ -135,7 +139,10 @@ mysql.createPool = function (config) {
           const run = queryTrx!(sql as string, (err) => {
             if (err) {
               const cb = input.at(-1);
-              return cb(err);
+              if (typeof cb === 'function') {
+                return cb(err);
+              }
+              return;
             }
             isTrxBegun = true;
             options.onQuery!(input[0]);
@@ -194,8 +201,10 @@ mysql.createPool = function (config) {
         return proxyConnection.query.apply(globalTrxConnection, output as any);
       };
 
-      const cb = input.at(-1)!;
-      return cb(null);
+      const cb = input.at(-1) as ((err: mysql.QueryError | null) => void) | undefined;
+      if (typeof cb === 'function') {
+        return cb(null);
+      }
     };
 
     return cb(null, proxyConnection);
@@ -213,10 +222,7 @@ mysql.createConnection = function (inputConfig) {
       return queryOrigin.apply(connection, input as any);
     }
 
-    let p = Promise.resolve();
-    if (!globalTrxConnection) {
-      p = p.then(() => initGlobalTrx({ connectionConfig: inputConfig }));
-    }
+    const p = ensureGlobalTrx(inputConfig);
     const sql: string = extractSqlQuery(input[0]);
 
     p
@@ -250,10 +256,7 @@ mysql.createConnection = function (inputConfig) {
       return beginTransactionOrigin.apply(connection, input as any);
     }
 
-    let p = Promise.resolve();
-    if (!globalTrxConnection) {
-      p = p.then(() => initGlobalTrx({ connectionConfig: inputConfig }));
-    }
+    const p = ensureGlobalTrx(inputConfig);
 
     const savepointId = counterSavepointId++;
     const output = addCustomSql('savepoint', input, savepointId);
@@ -289,7 +292,10 @@ mysql.createConnection = function (inputConfig) {
           firstParamForBeginTransaction.__sql__;
         const run = queryTrx(sql as string, (err) => {
           if (err) {
-            return cb(err);
+            if (typeof cb === 'function') {
+              return cb(err);
+            }
+            return;
           }
           isTrxBegun = true;
           options.onQuery!(firstParam);
@@ -331,10 +337,14 @@ mysql.createConnection = function (inputConfig) {
       const cbOrigin = output[output.length - 1];
       output[output.length - 1] = function (err, result) {
         if (err) {
-          cbOrigin(err);
+          if (typeof cbOrigin === 'function') {
+            cbOrigin(err);
+          }
         } else {
           connection.query = connection.execute = queryBeforeStartTrx;
-          cbOrigin(null, result);
+          if (typeof cbOrigin === 'function') {
+            cbOrigin(null, result);
+          }
         }
       };
       return globalTrxConnection!.query.apply(globalTrxConnection, output as any);
@@ -355,10 +365,14 @@ mysql.createConnection = function (inputConfig) {
       const cbOrigin = output[output.length - 1];
       output[output.length - 1] = function (err, result) {
         if (err) {
-          cbOrigin(err);
+          if (typeof cbOrigin === 'function') {
+            cbOrigin(err);
+          }
         } else {
           connection.query = connection.execute = queryBeforeStartTrx;
-          cbOrigin(null, result);
+          if (typeof cbOrigin === 'function') {
+            cbOrigin(null, result);
+          }
         }
       };
 
@@ -372,14 +386,19 @@ mysql.createConnection = function (inputConfig) {
       }
     };
 
-    const cb: any = input.at(-1)!;
+    const cb = input.at(-1) as ((err?: mysql.QueryError | null) => void) | undefined;
 
     try {
       await p;
     } catch (err) {
-      return cb(err);
+      if (typeof cb === 'function') {
+        return cb(err as mysql.QueryError);
+      }
+      return;
     }
-    return cb();
+    if (typeof cb === 'function') {
+      return cb();
+    }
   };
 
   return connection;
@@ -412,6 +431,7 @@ export async function startTransaction({
       }
       globalTrxConnection?.destroy();
       globalTrxConnection = undefined;
+      initPromise = undefined;
       openTrx.clear();
       patchActivated = false;
     },
@@ -425,12 +445,23 @@ export function unPatch() {
     pool.getConnection = getConnectionOrigin;
   }
   globalTrxConnection = undefined;
+  initPromise = undefined;
   openTrx.clear();
   patchActivated = false;
 }
 
 export function setDebug(debugMode: boolean) {
   DEBUG = debugMode;
+}
+
+function ensureGlobalTrx(connectionConfig?: string | mysql.ConnectionConfig): Promise<void> {
+  if (!initPromise) {
+    initPromise = initGlobalTrx({ connectionConfig }).catch((err) => {
+      initPromise = undefined;
+      throw err;
+    });
+  }
+  return initPromise;
 }
 
 async function initGlobalTrx({ connectionConfig }: { connectionConfig?: string | mysql.ConnectionConfig } = {}) {
@@ -464,7 +495,11 @@ async function initGlobalTrx({ connectionConfig }: { connectionConfig?: string |
     const sql = extractSqlQuery(firstParam);
 
     if (/TRANSACTION\s+ISOLATION\s+LEVEL/.test(sql)) {
-      input.at(-1)();
+      const cb = input.at(-1);
+      if (typeof cb === 'function') {
+        cb();
+        return this;
+      }
       return this;
     } else {
       options.onQuery!(firstParam);

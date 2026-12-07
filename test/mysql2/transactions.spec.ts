@@ -4,6 +4,7 @@ import {
   ParallelTransactionConflictError,
   MySQLTransactionTestError,
 } from '../../src/mysql2';
+import mysql from 'mysql2';
 import MySQLClient from '../client/mysql2_client';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const mysqlConfig = require('../mysql.config.json');
@@ -107,5 +108,31 @@ describe('[mysql2]: queries with transaction', () => {
 
     const result2 = await mysqlClient.query(`SELECT * FROM ${dbName}.employee`);
     expect(result2).toHaveLength(3);
+  });
+
+  it('starts one shared transaction for concurrent first queries', async () => {
+    ({ rollback } = await startTransaction());
+    const internalPool = (mysqlClient as unknown as { _pool: { _allConnections: { length: number } } })._pool;
+
+    await Promise.all([mysqlClient.query('SELECT 1'), mysqlClient.query('SELECT 2')]);
+
+    expect(internalPool._allConnections.length).toBe(1);
+    await rollback();
+    expect(internalPool._allConnections.length).toBe(0);
+  });
+
+  it('works when pool connection methods are called without callback', async () => {
+    ({ rollback } = await startTransaction());
+    const conn = await new Promise<mysql.PoolConnection>((resolve, reject) => {
+      (mysqlClient as unknown as { _pool: mysql.Pool })._pool.getConnection((err, connection) =>
+        err ? reject(err) : resolve(connection),
+      );
+    });
+
+    expect(() => conn.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')).not.toThrow();
+    expect(() => conn.query('BEGIN')).not.toThrow();
+
+    await new Promise<void>((resolve, reject) => conn.query('SELECT 1', (err) => (err ? reject(err) : resolve())));
+    await rollback();
   });
 });
