@@ -9,8 +9,7 @@ export function createPatch(mysql: any) {
   let patchActivated = false;
   const createPoolOrigin = mysql.createPool;
   const createConnectionOrigin = mysql.createConnection;
-  let pool: any;
-  let getConnectionOrigin: any;
+  const patchedPools: Array<{ pool: any; getConnectionOrigin: any }> = [];
   let globalTrxConnection: any;
   let releaseOrigin: any;
   let rollbackOrigin: any;
@@ -31,8 +30,9 @@ export function createPatch(mysql: any) {
   }
 
   mysql.createPool = function (config: any) {
-    pool = createPoolOrigin(config);
-    getConnectionOrigin = pool.getConnection.bind(pool);
+    const pool = createPoolOrigin(config);
+    const getConnectionOrigin = pool.getConnection.bind(pool);
+    patchedPools.push({ pool, getConnectionOrigin });
 
     pool.getConnection = async function (cb: any) {
       if (!patchActivated) {
@@ -41,7 +41,7 @@ export function createPatch(mysql: any) {
 
       if (!globalTrxConnection) {
         try {
-          await ensureGlobalTrx();
+          await ensureGlobalTrx({ getConnection: getConnectionOrigin });
         } catch (err) {
           return cb(err, null);
         }
@@ -182,7 +182,7 @@ export function createPatch(mysql: any) {
         return queryOrigin.apply(connection, input as any);
       }
 
-      const p = ensureGlobalTrx(config);
+      const p = ensureGlobalTrx({ connectionConfig: config });
       const sql = extractSqlQuery(input[0]);
       p.then(() => {
         // eslint-disable-next-line promise/always-return
@@ -213,7 +213,7 @@ export function createPatch(mysql: any) {
         return beginTransactionOrigin.apply(connection, input as any);
       }
 
-      const p = ensureGlobalTrx(config);
+      const p = ensureGlobalTrx({ connectionConfig: config });
 
       const savepointId = trxTracker.nextSavepointId();
       const output = addCustomSql('savepoint', input, savepointId);
@@ -410,9 +410,10 @@ export function createPatch(mysql: any) {
   async function unPatch() {
     mysql.createConnection = createConnectionOrigin;
     mysql.createPool = createPoolOrigin;
-    if (pool && getConnectionOrigin) {
-      pool.getConnection = getConnectionOrigin;
+    for (const entry of patchedPools) {
+      entry.pool.getConnection = entry.getConnectionOrigin;
     }
+    patchedPools.length = 0;
     await rollbackGlobalTrx().catch((err) => logger('[unPatch]: rollback error', err));
   }
 
@@ -420,9 +421,9 @@ export function createPatch(mysql: any) {
     DEBUG = debugMode;
   }
 
-  function ensureGlobalTrx(connectionConfig?: any): Promise<void> {
+  function ensureGlobalTrx(input: { connectionConfig?: any; getConnection?: any } = {}): Promise<void> {
     if (!initPromise) {
-      initPromise = initGlobalTrx({ connectionConfig }).catch((err) => {
+      initPromise = initGlobalTrx(input).catch((err) => {
         initPromise = undefined;
         throw err;
       });
@@ -430,11 +431,12 @@ export function createPatch(mysql: any) {
     return initPromise;
   }
 
-  async function initGlobalTrx({ connectionConfig }: { connectionConfig?: any } = {}) {
+  async function initGlobalTrx({
+    connectionConfig,
+    getConnection,
+  }: { connectionConfig?: any; getConnection?: any } = {}) {
     globalTrxConnection = await createGlobalTrx(
-      !connectionConfig
-        ? { getConnection: getConnectionOrigin }
-        : { createConnection: () => createConnectionOrigin(connectionConfig) },
+      connectionConfig ? { createConnection: () => createConnectionOrigin(connectionConfig) } : { getConnection },
       options.isolationLevel,
     );
 
