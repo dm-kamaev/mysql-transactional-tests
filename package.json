@@ -3,7 +3,8 @@
   "version": "1.0.3",
   "description": "Wraps each test in transaction for mysql database (driver `mysql` and `mysql2`)",
   "scripts": {
-    "test": "make test"
+    "test": "make test",
+    "prepare": "make build"
   },
   "keywords": [
     "mysql",

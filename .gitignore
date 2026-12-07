@@ -6,3 +6,6 @@ coverage/lcov-report
 temp
 mysql.config.json
 test/prisma/generated
+/mysql
+/mysql2
+/prisma
