@@ -421,6 +421,10 @@ export async function startTransaction({
   isolationLevel,
   onQuery,
 }: { isolationLevel?: IsolationLevel; onQuery?: (input: string | mysql.QueryOptions) => void } = {}) {
+  if (globalTrxConnection) {
+    // leftover transaction of a previous (failed) test must not leak into this one
+    await rollbackGlobalTrx().catch((err) => logger('[startTransaction]: leftover rollback error', err));
+  }
   options.isolationLevel = isolationLevel;
   options.onQuery = onQuery || function () {};
 
@@ -429,26 +433,33 @@ export async function startTransaction({
   return {
     async rollback() {
       logger('🚀 ~ rollback ~ globalTrxConnection:', Boolean(globalTrxConnection));
-      if (globalTrxConnection) {
-        globalTrxConnection.release = releaseOrigin;
-      }
       logger('🚀 ~ rollback ~ rollbackOrigin:', Boolean(rollbackOrigin));
-      if (rollbackOrigin) {
-        const rollback = rollbackOrigin;
-        await new Promise<void>((resolve, reject) => {
-          rollback(function (err) {
-            err ? reject(err) : resolve();
-          });
-        });
-        rollbackOrigin = undefined;
-      }
-      globalTrxConnection?.destroy();
-      globalTrxConnection = undefined;
-      initPromise = undefined;
-      openTrx.clear();
-      patchActivated = false;
+      await rollbackGlobalTrx();
     },
   };
+}
+
+async function rollbackGlobalTrx() {
+  try {
+    if (globalTrxConnection) {
+      globalTrxConnection.release = releaseOrigin;
+    }
+    if (rollbackOrigin) {
+      const rollback = rollbackOrigin;
+      await new Promise<void>((resolve, reject) => {
+        rollback(function (err) {
+          err ? reject(err) : resolve();
+        });
+      });
+      rollbackOrigin = undefined;
+    }
+  } finally {
+    globalTrxConnection?.destroy();
+    globalTrxConnection = undefined;
+    initPromise = undefined;
+    openTrx.clear();
+    patchActivated = false;
+  }
 }
 
 export function unPatch() {

@@ -367,32 +367,43 @@ mysql2_1.default.createConnection = function (inputConfig) {
     return connection;
 };
 async function startTransaction({ isolationLevel, onQuery, } = {}) {
+    if (globalTrxConnection) {
+        // leftover transaction of a previous (failed) test must not leak into this one
+        await rollbackGlobalTrx().catch((err) => logger('[startTransaction]: leftover rollback error', err));
+    }
     options.isolationLevel = isolationLevel;
     options.onQuery = onQuery || function () { };
     patchActivated = true;
     return {
         async rollback() {
             logger('🚀 ~ rollback ~ connectionGlobalTrx:', Boolean(globalTrxConnection));
-            if (globalTrxConnection) {
-                globalTrxConnection.release = releaseOrigin;
-            }
             logger('🚀 ~ rollback ~ rollbackOrigin:', Boolean(rollbackOrigin));
-            if (rollbackOrigin) {
-                const rollback = rollbackOrigin;
-                await new Promise((resolve, reject) => {
-                    rollback.call(globalTrxConnection, function (err) {
-                        err ? reject(err) : resolve();
-                    });
-                });
-                rollbackOrigin = undefined;
-            }
-            globalTrxConnection?.destroy();
-            globalTrxConnection = undefined;
-            initPromise = undefined;
-            openTrx.clear();
-            patchActivated = false;
+            await rollbackGlobalTrx();
         },
     };
+}
+async function rollbackGlobalTrx() {
+    try {
+        if (globalTrxConnection) {
+            globalTrxConnection.release = releaseOrigin;
+        }
+        if (rollbackOrigin) {
+            const rollback = rollbackOrigin;
+            await new Promise((resolve, reject) => {
+                rollback.call(globalTrxConnection, function (err) {
+                    err ? reject(err) : resolve();
+                });
+            });
+            rollbackOrigin = undefined;
+        }
+    }
+    finally {
+        globalTrxConnection?.destroy();
+        globalTrxConnection = undefined;
+        initPromise = undefined;
+        openTrx.clear();
+        patchActivated = false;
+    }
 }
 function unPatch() {
     mysql2_1.default.createConnection = createConnectionOrigin;

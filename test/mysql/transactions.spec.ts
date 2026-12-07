@@ -131,6 +131,22 @@ describe('[mysql]: queries with transaction', () => {
     await rollback();
   });
 
+  it('startTransaction discards leftover transaction of a failed test', async () => {
+    ({ rollback } = await startTransaction());
+    const trx = await mysqlClient.beginTransaction();
+    await trx.query(
+      `INSERT INTO ${dbName}.employee SET first_name='Leftover', last_name='Test', age=35, sex='man', income=23405`,
+    );
+
+    ({ rollback } = await startTransaction());
+    const result: { first_name: string }[] = await mysqlClient.query(
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Leftover%'`,
+    );
+    expect(result).toHaveLength(0);
+
+    await rollback();
+  });
+
   // it('insert: two parallel transcation, one commit, one rollback. inverse close', async () => {
   //   const trx1 = await mysqlClient.beginTransaction();
   //   const trx2 = await mysqlClient.beginTransaction();

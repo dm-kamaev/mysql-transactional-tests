@@ -135,4 +135,20 @@ describe('[mysql2]: queries with transaction', () => {
     await new Promise<void>((resolve, reject) => conn.query('SELECT 1', (err) => (err ? reject(err) : resolve())));
     await rollback();
   });
+
+  it('startTransaction discards leftover transaction of a failed test', async () => {
+    ({ rollback } = await startTransaction());
+    const trx = await mysqlClient.beginTransaction();
+    await trx.query(
+      `INSERT INTO ${dbName}.employee SET first_name='Leftover', last_name='Test', age=35, sex='man', income=23405`,
+    );
+
+    ({ rollback } = await startTransaction());
+    const result: { first_name: string }[] = await mysqlClient.query(
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Leftover%'`,
+    );
+    expect(result).toHaveLength(0);
+
+    await rollback();
+  });
 });
