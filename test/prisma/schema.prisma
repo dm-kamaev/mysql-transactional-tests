@@ -1,0 +1,37 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "./generated"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model Employee {
+  id         Int    @id @default(autoincrement()) @db.UnsignedInt
+  first_name String @db.VarChar(255)
+  last_name  String @db.Char(255)
+  age        Int    @db.UnsignedInt
+  sex        Sex
+  income     BigInt @db.BigInt
+
+  @@map("employee")
+}
+
+model TypesDemo {
+  id       Int      @id @default(autoincrement()) @db.UnsignedInt
+  dec_col  Decimal  @db.Decimal(10, 2)
+  dt_col   DateTime @db.DateTime(0)
+  d_col    DateTime @db.Date
+  t_col    DateTime @db.Time(0)
+  bool_col Boolean  @db.TinyInt
+  blob_col  Bytes?
+  json_col  Json?
+
+  @@map("types_demo")
+}
+
+enum Sex {
+  man
+  woman
+}

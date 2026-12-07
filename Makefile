@@ -1,7 +1,7 @@
 publish: test_coverage build
 	npm publish --access public;
 
-test_coverage:
+test_coverage: prisma_generate
 	npx jest --coverage
 
 test_badge: test_coverage
@@ -21,7 +21,7 @@ lint_fix:
 check_ts:
 	npx tsc --noEmit;
 
-test:
+test: prisma_generate
 	npx jest;
 
 # build: lint
@@ -32,7 +32,7 @@ test:
 # 	rm -rf dist/src;
 
 build: lint
-	rm -rf mysql mysql2;
+	rm -rf mysql mysql2 prisma;
 	echo "Building MySQL ===>";
 	npx tsc -p tsconfig.mysql.json;
 	# mv mysql/mysql/* mysql;
@@ -43,5 +43,11 @@ build: lint
 	# mv mysql2/mysql2/* mysql2;
 	# rm -rf mysql2/mysql2;
 
+	echo "Building Prisma ===>";
+	npx tsc -p tsconfig.prisma.json;
+
+
+prisma_generate:
+	npx prisma generate --schema test/prisma/schema.prisma;
 
 .PHONY: test

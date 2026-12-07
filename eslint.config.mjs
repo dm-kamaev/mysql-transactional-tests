@@ -33,7 +33,7 @@ const noUnsafeRegex = {
 };
 
 export default defineConfig(
-  { ignores: ['mysql/', 'mysql2/', 'coverage/', 'dist/', 'temp/'] },
+  { ignores: ['mysql/', 'mysql2/', 'prisma/', 'coverage/', 'dist/', 'temp/', 'test/prisma/generated/'] },
   {
     files: ['**/*.ts'],
     extends: [

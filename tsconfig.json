@@ -31,6 +31,8 @@
     "node_modules",
     "dist",
     "mysql",
-    "mysql2"
+    "mysql2",
+    "prisma",
+    "test/prisma/generated"
   ]
 }

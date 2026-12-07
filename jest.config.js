@@ -8,7 +8,7 @@ module.exports = {
   bail: 1,
   verbose: true,
   testPathIgnorePatterns: ['dist'],
-  coveragePathIgnorePatterns: ['test/client'],
+  coveragePathIgnorePatterns: ['test/client', 'test/prisma/generated'],
   // automock: false,
   // setupFilesAfterEnv: ['./test/jest-setup.ts'],
   coverageReporters: ['json-summary', 'text', 'lcov']

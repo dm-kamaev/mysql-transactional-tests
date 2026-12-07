@@ -1,14 +1,14 @@
 # AGENTS.md
 
-Patches `mysql`/`mysql2` drivers so each test runs in a transaction that rolls back afterwards. Published entry points are the tracked build output `mysql/` and `mysql2/` (built from `src/mysql`, `src/mysql2`).
+Patches `mysql`/`mysql2` drivers so each test runs in a transaction that rolls back afterwards. Published entry points are the tracked build output `mysql/`, `mysql2/` and `prisma/` (built from `src/mysql`, `src/mysql2`, `src/prisma`). The `prisma` entry is a Prisma 7 driver adapter that delegates to the patched `mysql2` driver.
 
 ## Commands (Makefile)
 
-- `make test` — jest (needs a running MySQL, see below)
+- `make test` — jest (needs a running MySQL, see below; runs `prisma generate` first)
 - `make lint` / `make lint_fix` — eslint over `src/ test/`
 - `make check_ts` — `tsc --noEmit`
 - `make test_coverage` — jest with coverage
-- `make build` — lint + compile `mysql/` and `mysql2/` (run after any `src/` change; output is tracked)
+- `make build` — lint + compile `mysql/`, `mysql2/` and `prisma/` (run after any `src/` change; output is tracked)
 - `make ci` — lint, typecheck, coverage, build (swaps in `test/mysql.config.ci.json`; CI only)
 
 ## Test database
@@ -22,6 +22,12 @@ Tests need MySQL matching `test/mysql.config.json` (gitignored — never commit 
 docker run -d --name mtt-mysql -e MYSQL_ROOT_PASSWORD=<pw> -e MYSQL_DATABASE=<db> -p 3307:3306 mysql:8.0 --default-authentication-plugin=mysql_native_password
 sed "s/\bTest\./<db>./g" test/migration.sql | docker exec -i mtt-mysql mysql -uroot -p<pw> <db>
 ```
+
+## Prisma tests
+
+- Schema: `test/prisma/schema.prisma`, generated client lands in `test/prisma/generated` (gitignored; `make prisma_generate` is wired into `make test`/`test_coverage`).
+- `test/migration.sql` also creates `types_demo` for the Prisma column-type round-trip test. Don't assert row counts of `types_demo` in other suites: the isolation-level test deliberately commits rows in it from an unpatched `mysql2/promise` session (that session bypasses the patch — useful for tests that need a real outside connection).
+- `src/prisma/index.ts` loads the mysql2 entry via `require('../mysql2/index')` (extension-less on purpose: resolves to the `.ts` under ts-jest and to the built `.js` when published). Published `prisma/index.d.ts` must stay self-contained — contract types are structural mirrors of `@prisma/driver-adapter-utils`, which is not a dependency.
 
 ## Conventions and gotchas
 

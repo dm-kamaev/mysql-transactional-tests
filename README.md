@@ -16,6 +16,7 @@ Library supported:
 * [Sequelize](https://sequelize.org/)
 * [TypeORM](https://typeorm.io/)
 * [MikroORM](https://mikro-orm.io/)
+* [Prisma](https://www.prisma.io/) (via the bundled driver adapter, see [Prisma](#prisma))
 * and other database client and ORM which using mysql or mysql2 driver
 
 
@@ -85,6 +86,67 @@ describe('[mysql]: transaction per test', () => {
 ```
 
 [More examples with many library](https://github.com/dm-kamaev/mysql-transactional-tests/tree/master/test)
+
+### Prisma
+Prisma connects to MySQL through its own engine, so patching `mysql`/`mysql2` alone doesn't reach it. The library ships a [Prisma driver adapter](https://pris.ly/d/driver-adapters) which routes Prisma queries through the patched `mysql2` driver — every query joins the per-test transaction, including queries of a raw `mysql2` client used next to Prisma. Requires Prisma 7.x.
+
+```ts
+import { startTransaction, unPatch, createPrismaAdapterFactory } from 'mysql-transactional-tests/prisma';
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient({ adapter: createPrismaAdapterFactory(mysqlConfig) });
+
+describe('[prisma]: transaction per test', () => {
+  let rollback: () => Promise<void>;
+
+  beforeEach(async () => {
+    ({ rollback } = await startTransaction());
+  });
+
+  afterEach(async () => {
+    await rollback();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    unPatch();
+  });
+
+  it('insert', async () => {
+    await prisma.employee.create({
+      data: { first_name: 'John', last_name: 'Brown', age: 35, sex: 'man', income: 23405 },
+    });
+    const result = await prisma.employee.findMany();
+    expect(result).toHaveLength(4);
+  });
+});
+```
+
+#### Selecting the adapter
+Keep the test adapter out of production code — build the client differently depending on the environment. Prisma 7 requires a driver adapter (or `accelerateUrl`) in **every** environment, so the production branch passes a normal adapter such as the official [@prisma/adapter-mariadb](https://www.npmjs.com/package/@prisma/adapter-mariadb):
+
+```ts
+import { PrismaClient } from '@prisma/client';
+import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+
+export function createClient(mysqlConfig: { host: string; user: string; password: string; database: string; port?: number }) {
+  return process.env.NODE_ENV === 'test'
+    ? new PrismaClient({
+        // mysql-transactional-tests is a devDependency: require it lazily, so production never loads it
+        adapter: require('mysql-transactional-tests/prisma').createPrismaAdapterFactory(mysqlConfig),
+      })
+    : new PrismaClient({ adapter: new PrismaMariaDb(mysqlConfig) });
+}
+```
+
+Notes:
+* `mysql-transactional-tests` should be a devDependency. A top-level `import` of it would break production installs (`npm ci --omit=dev`) and end up in bundles — load it lazily on the test branch as shown.
+* In tests, create the client before any other database client, so the driver patch is installed first.
+
+Restrictions of the Prisma adapter:
+* Per-transaction isolation level of `prisma.$transaction(..., { isolationLevel })` is not applied (the shared test transaction is already open). Set it once on `startTransaction({ isolationLevel })`.
+* `executeScript` and the migration/shadow database connection (`connectToShadowDb`) are not supported; run migrations with the Prisma CLI as usual.
+* The adapter is meant for tests. The same restrictions about parallel transactions apply (see below).
 
 ### How it works
 Every test which performs a query is wrapped into a transaction:
