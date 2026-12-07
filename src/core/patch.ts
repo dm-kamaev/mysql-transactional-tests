@@ -516,13 +516,13 @@ export function createPatch(mysql: any) {
     } else {
       command = 'ROLLBACK TO SAVEPOINT';
     }
-    let output: any[];
+    // only a real callback belongs in the callback slot: query('COMMIT') without one
+    // would otherwise forward its SQL string to the driver as a stray values argument
+    const cb = typeof input.at(-1) === 'function' ? input.at(-1) : undefined;
     if (input.length === 2 && input[0] && typeof input[0] === 'object') {
-      output = [{ ...input[0], __sql__: `${command} sp_${savepointId}` }, input[1]];
-    } else {
-      output = [{ sql: '', __sql__: `${command} sp_${savepointId}` }, input[0]];
+      return [{ ...input[0], __sql__: `${command} sp_${savepointId}` }, cb];
     }
-    return output;
+    return [{ sql: '', __sql__: `${command} sp_${savepointId}` }, cb];
   }
 
   return { startTransaction, unPatch, setDebug };
