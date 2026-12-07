@@ -3,10 +3,11 @@ import { ParallelTransactionConflictError } from './errors';
 type TrxRecord = { savepointSeq: number; lastSeq: number };
 
 // Savepoint bookkeeping of parallel fake transactions: detects a rollback that would
-// silently lose queries of another transaction executed after its savepoint.
+// silently lose queries of another transaction or of plain queries executed after its savepoint.
 export class TrxTracker {
   private counterSavepointId = 1;
   private querySeq = 0;
+  private plainWorkSeq = -1;
   private readonly openTrx = new Map<number, TrxRecord>();
 
   nextSavepointId(): number {
@@ -26,13 +27,25 @@ export class TrxTracker {
     this.openTrx.set(savepointId, record);
   }
 
-  touchTrx(record: TrxRecord) {
-    record.lastSeq = this.querySeq;
+  // query of the savepoint's record while it is open, plain work once it is closed
+  markQuery(savepointId: number, record: TrxRecord) {
+    if (this.openTrx.has(savepointId)) {
+      record.lastSeq = this.querySeq;
+    } else {
+      this.plainWorkSeq = this.querySeq;
+    }
+  }
+
+  markPlainWork() {
+    this.plainWorkSeq = this.querySeq;
   }
 
   rollbackConflict(savepointId: number, record: TrxRecord): ParallelTransactionConflictError | undefined {
     if (record.savepointSeq < 0) {
       return undefined;
+    }
+    if (this.plainWorkSeq > record.savepointSeq) {
+      return new ParallelTransactionConflictError(savepointId, null);
     }
     for (const [id, other] of this.openTrx) {
       if (id !== savepointId && other.lastSeq > record.savepointSeq) {
@@ -48,5 +61,6 @@ export class TrxTracker {
 
   clear() {
     this.openTrx.clear();
+    this.plainWorkSeq = -1;
   }
 }

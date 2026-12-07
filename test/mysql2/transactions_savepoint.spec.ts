@@ -107,6 +107,32 @@ describe('[mysql2]: rollback to savepoint (createConnection)', () => {
     connection2.end();
   });
 
+  it('rollback to savepoint is rejected when a plain query would be lost', async () => {
+    const connection1 = mysql.createConnection(mysqlConfig);
+    const connection2 = mysql.createConnection(mysqlConfig);
+    await q(connection1, 'START TRANSACTION;');
+    await q(
+      connection1,
+      `INSERT INTO ${dbName}.employee SET first_name='PlainC1', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await q(
+      connection2,
+      `INSERT INTO ${dbName}.employee SET first_name='PlainC2', last_name='Test', age=35, sex='man', income=23405`,
+    );
+
+    const err = await q(connection1, 'ROLLBACK;').catch((e) => e);
+    expect(err).toBeInstanceOf(ParallelTransactionConflictError);
+
+    await q(connection1, 'COMMIT;');
+    const result = await q<{ first_name: string }[]>(
+      connection1,
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Plain%'`,
+    );
+    expect(result.map((row) => row.first_name).sort()).toEqual(['PlainC1', 'PlainC2']);
+    connection1.end();
+    connection2.end();
+  });
+
   it('works when connection methods are called without callback', async () => {
     const connection = mysql.createConnection(mysqlConfig);
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);

@@ -131,6 +131,28 @@ describe('[mysql]: queries with transaction', () => {
     await rollback();
   });
 
+  it('rollback is rejected when a plain query would be lost', async () => {
+    ({ rollback } = await startTransaction());
+    const trx = await mysqlClient.beginTransaction();
+    await trx.query(
+      `INSERT INTO ${dbName}.employee SET first_name='PlainTrx', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await mysqlClient.query(
+      `INSERT INTO ${dbName}.employee SET first_name='PlainQry', last_name='Test', age=35, sex='man', income=23405`,
+    );
+
+    const err = await trx.rollback().catch((e) => e);
+    expect(err).toBeInstanceOf(ParallelTransactionConflictError);
+
+    await trx.commit();
+    const result: { first_name: string }[] = await mysqlClient.query(
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Plain%'`,
+    );
+    expect(result.map((row) => row.first_name).sort()).toEqual(['PlainQry', 'PlainTrx']);
+
+    await rollback();
+  });
+
   it('startTransaction discards leftover transaction of a failed test', async () => {
     ({ rollback } = await startTransaction());
     const trx = await mysqlClient.beginTransaction();

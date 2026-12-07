@@ -69,7 +69,9 @@ export function createPatch(mysql: any) {
           return this;
         } else {
           options.onQuery!(input[0]);
-          return queryTrx!.apply(globalTrxConnection, input as any);
+          const result = queryTrx!.apply(globalTrxConnection, input as any);
+          trxTracker.markPlainWork();
+          return result;
         }
       };
 
@@ -104,7 +106,7 @@ export function createPatch(mysql: any) {
               options.onQuery!(input[0]);
               logger('[Fake transaction]: Query', input[0]);
               const result = queryTrx!.apply(globalTrxConnection, input as any);
-              trxTracker.touchTrx(record);
+              trxTracker.markQuery(savepointId, record);
               return result;
             });
             trxTracker.markSavepoint(record, savepointId);
@@ -130,7 +132,9 @@ export function createPatch(mysql: any) {
             return this;
           } else {
             const result = queryTrx!.apply(globalTrxConnection, input as any);
-            trxTracker.touchTrx(record);
+            if (!__sql__) {
+              trxTracker.markQuery(savepointId, record);
+            }
             return result;
           }
         };
@@ -186,6 +190,7 @@ export function createPatch(mysql: any) {
           connection.beginTransaction(input.at(-1));
         } else {
           globalTrxConnection!.query.apply(globalTrxConnection, input as any);
+          trxTracker.markPlainWork();
         }
       }).catch((err) => {
         const cb = input.at(-1);
@@ -253,7 +258,7 @@ export function createPatch(mysql: any) {
             options.onQuery!(firstParam);
             logger('[Fake transaction]: Query', firstParam);
             const result = queryGlobalTrx.apply(globalTrxConnection, input as any);
-            trxTracker.touchTrx(record);
+            trxTracker.markQuery(savepointId, record);
             return result;
           });
           trxTracker.markSavepoint(record, savepointId);
@@ -275,7 +280,9 @@ export function createPatch(mysql: any) {
           options.onQuery!(firstParam);
           logger('[Fake transaction]: Query', firstParam);
           const result = queryGlobalTrx!.apply(globalTrxConnection, input as any);
-          trxTracker.touchTrx(record);
+          if (!__sql__) {
+            trxTracker.markQuery(savepointId, record);
+          }
           return result;
         }
       };
