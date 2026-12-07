@@ -33,6 +33,7 @@
     "mysql",
     "mysql2",
     "prisma",
+    "core",
     "test/prisma/generated"
   ]
 }

@@ -1,4 +1,4 @@
-import { IsolationLevel } from '../../src/mysql/lib';
+import { IsolationLevel } from '../../src/core/lib';
 import { startTransaction, unPatch } from '../../src/mysql';
 import MySQLClient from '../client/mysql_client';
 // eslint-disable-next-line @typescript-eslint/no-require-imports

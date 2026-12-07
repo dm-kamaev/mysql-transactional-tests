@@ -1,10 +1,9 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "./src/mysql2",
-    "outDir": "mysql2",
-    "declaration": true,
-    "declarationDir": "mysql2"
+    "rootDir": "./src",
+    "outDir": ".",
+    "declarationDir": "."
   },
-  "include": ["src/mysql2"]
+  "include": ["src/mysql2", "src/core"]
 }

@@ -32,7 +32,7 @@ test: prisma_generate
 # 	rm -rf dist/src;
 
 build: lint
-	rm -rf mysql mysql2 prisma;
+	rm -rf mysql mysql2 prisma core;
 	echo "Building MySQL ===>";
 	npx tsc -p tsconfig.mysql.json;
 	# mv mysql/mysql/* mysql;

@@ -10,3 +10,4 @@ test/prisma/generated
 /mysql
 /mysql2
 /prisma
+/core

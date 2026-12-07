@@ -39,7 +39,8 @@
   "files": [
     "mysql",
     "mysql2",
-    "prisma"
+    "prisma",
+    "core"
   ],
   "author": "Mitya Kamaev",
   "license": "ISC",
