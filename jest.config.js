@@ -11,5 +11,5 @@ module.exports = {
   coveragePathIgnorePatterns: ['test/client'],
   // automock: false,
   // setupFilesAfterEnv: ['./test/jest-setup.ts'],
-  coverageReporters: ['json-summary', 'json-summary', 'text', 'lcov']
+  coverageReporters: ['json-summary', 'text', 'lcov']
 };

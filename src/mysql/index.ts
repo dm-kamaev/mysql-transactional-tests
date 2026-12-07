@@ -541,7 +541,9 @@ async function createGlobalTrx(
     const connect = input.createConnection();
     (connect as mysql.PoolConnection).release = () => {
       connect.end(function (err) {
-        console.error(err);
+        if (err) {
+          console.error(err);
+        }
       });
     };
     connection = connect as mysql.PoolConnection;

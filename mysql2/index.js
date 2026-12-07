@@ -468,7 +468,9 @@ async function createGlobalTrx(input, isolationLevel) {
         const connect = input.createConnection();
         connect.release = () => {
             connect.end(function (err) {
-                console.error(err);
+                if (err) {
+                    console.error(err);
+                }
             });
         };
         connection = connect;
