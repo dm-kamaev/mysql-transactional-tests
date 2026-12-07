@@ -18,7 +18,7 @@ lint:
 lint_fix:
 	npx eslint --fix src/ test/;
 
-check_ts:
+check_ts: prisma_generate
 	npx tsc --noEmit;
 
 test: prisma_generate
