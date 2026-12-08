@@ -1,6 +1,6 @@
 {
   "name": "mysql-transactional-tests",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "Wraps each test in a transaction for MySQL (drivers `mysql` and `mysql2`, plus a Prisma 7 driver adapter): every query runs in one global transaction rolled back after the test, so all database changes disappear without cleanup",
   "scripts": {
     "test": "make test",
