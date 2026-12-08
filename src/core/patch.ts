@@ -2,18 +2,42 @@ import { extractSqlQuery, getAllPropsOfObj, IsolationLevel } from './lib';
 import { MySQLTransactionTestError } from './errors';
 import { TrxTracker } from './tracker';
 
+// Structural view of the driver modules this core patches (mysql, mysql2). Query payloads
+// stay `any` because they pass through untouched and their shapes differ per driver.
+export type QueryFn = (...args: any[]) => any;
+
+export interface DriverConnection {
+  query: QueryFn;
+  execute?: QueryFn;
+  beginTransaction: QueryFn;
+  commit: QueryFn;
+  rollback: QueryFn;
+  release?: QueryFn;
+  destroy: () => void;
+  end: (cb?: (err?: unknown) => void) => void;
+}
+
+export interface DriverPool {
+  getConnection: QueryFn;
+}
+
+export interface DriverModule {
+  createPool(config: any): DriverPool;
+  createConnection(config: any): DriverConnection;
+}
+
 // Shared implementation for the driver entries (src/mysql, src/mysql2). Each call creates
 // an independent patch of the given driver module with its own transaction state.
-export function createPatch(mysql: any) {
-  const options: { isolationLevel?: IsolationLevel; onQuery?: (input: any) => void } = {};
+export function createPatch<Q = any>(mysql: DriverModule) {
+  const options: { isolationLevel?: IsolationLevel; onQuery?: (input: Q) => void } = {};
   let patchActivated = false;
   const createPoolOrigin = mysql.createPool;
   const createConnectionOrigin = mysql.createConnection;
-  const patchedPools: Array<{ pool: any; getConnectionOrigin: any }> = [];
-  let globalTrxConnection: any;
-  let releaseOrigin: any;
-  let rollbackOrigin: any;
-  let queryTrx: any;
+  const patchedPools: Array<{ pool: DriverPool; getConnectionOrigin: QueryFn }> = [];
+  let globalTrxConnection: DriverConnection | undefined;
+  let releaseOrigin: QueryFn | undefined;
+  let rollbackOrigin: QueryFn | undefined;
+  let queryTrx: QueryFn | undefined;
   let initPromise: Promise<void> | undefined;
 
   const trxTracker = new TrxTracker();
@@ -22,7 +46,7 @@ export function createPatch(mysql: any) {
   const logger = (...input) => (DEBUG ? console.log.apply(console.log, input) : {});
 
   // mysql2 keeps query/execute in sync; plain mysql has no execute
-  function assignQueryFn(connection: any, fn: any) {
+  function assignQueryFn(connection: DriverConnection, fn: QueryFn) {
     connection.query = fn;
     if ('execute' in connection) {
       connection.execute = fn;
@@ -47,11 +71,11 @@ export function createPatch(mysql: any) {
         }
       }
 
-      const proxyConnection = {} as any;
+      const proxyConnection: Record<string, any> = {};
       // Rest operator can't copy properties from prototype of object
       const keys = getAllPropsOfObj(globalTrxConnection);
       keys.forEach((el) => {
-        proxyConnection[el] = globalTrxConnection![el];
+        proxyConnection[el] = (globalTrxConnection as any)[el];
       });
 
       proxyConnection.query = function (...input: any[]) {
@@ -106,7 +130,7 @@ export function createPatch(mysql: any) {
               options.onQuery!(input[0]);
               logger('[Fake transaction]: Query', input[0]);
               const result = queryTrx!.apply(globalTrxConnection, input as any);
-              trxTracker.markQuery(savepointId, record);
+              trxTracker.markQuery(record);
               return result;
             });
             trxTracker.markSavepoint(record, savepointId);
@@ -133,7 +157,7 @@ export function createPatch(mysql: any) {
           } else {
             const result = queryTrx!.apply(globalTrxConnection, input as any);
             if (!__sql__) {
-              trxTracker.markQuery(savepointId, record);
+              trxTracker.markQuery(record);
             }
             return result;
           }
@@ -141,7 +165,7 @@ export function createPatch(mysql: any) {
 
         proxyConnection.commit = function (...input: any[]) {
           logger('==== FAKE commit ====');
-          trxTracker.deleteSavepoint(savepointId);
+          trxTracker.closeSavepoint(savepointId);
           const output = addCustomSql('release', input, savepointId);
           return proxyConnection.query.apply(globalTrxConnection, output as any);
         };
@@ -258,7 +282,7 @@ export function createPatch(mysql: any) {
             options.onQuery!(firstParam);
             logger('[Fake transaction]: Query', firstParam);
             const result = queryGlobalTrx.apply(globalTrxConnection, input as any);
-            trxTracker.markQuery(savepointId, record);
+            trxTracker.markQuery(record);
             return result;
           });
           trxTracker.markSavepoint(record, savepointId);
@@ -281,7 +305,7 @@ export function createPatch(mysql: any) {
           logger('[Fake transaction]: Query', firstParam);
           const result = queryGlobalTrx!.apply(globalTrxConnection, input as any);
           if (!__sql__) {
-            trxTracker.markQuery(savepointId, record);
+            trxTracker.markQuery(record);
           }
           return result;
         }
@@ -290,7 +314,7 @@ export function createPatch(mysql: any) {
 
       connection.commit = function (...input: any[]) {
         logger('==== FAKE commit ====');
-        trxTracker.deleteSavepoint(savepointId);
+        trxTracker.closeSavepoint(savepointId);
         const output = addCustomSql('release', input, savepointId);
         const cbOrigin = output[output.length - 1];
         output[output.length - 1] = function (err, result) {
@@ -365,7 +389,7 @@ export function createPatch(mysql: any) {
   async function startTransaction({
     isolationLevel,
     onQuery,
-  }: { isolationLevel?: IsolationLevel; onQuery?: (input: any) => void } = {}) {
+  }: { isolationLevel?: IsolationLevel; onQuery?: (input: Q) => void } = {}) {
     if (globalTrxConnection) {
       // leftover transaction of a previous (failed) test must not leak into this one
       await rollbackGlobalTrx().catch((err) => logger('[startTransaction]: leftover rollback error', err));
@@ -421,7 +445,7 @@ export function createPatch(mysql: any) {
     DEBUG = debugMode;
   }
 
-  function ensureGlobalTrx(input: { connectionConfig?: any; getConnection?: any } = {}): Promise<void> {
+  function ensureGlobalTrx(input: { connectionConfig?: any; getConnection?: QueryFn } = {}): Promise<void> {
     if (!initPromise) {
       initPromise = initGlobalTrx(input).catch((err) => {
         initPromise = undefined;
@@ -434,7 +458,7 @@ export function createPatch(mysql: any) {
   async function initGlobalTrx({
     connectionConfig,
     getConnection,
-  }: { connectionConfig?: any; getConnection?: any } = {}) {
+  }: { connectionConfig?: any; getConnection?: QueryFn } = {}) {
     globalTrxConnection = await createGlobalTrx(
       connectionConfig ? { createConnection: () => createConnectionOrigin(connectionConfig) } : { getConnection },
       options.isolationLevel,
@@ -478,14 +502,14 @@ export function createPatch(mysql: any) {
   }
 
   async function createGlobalTrx(
-    input: { getConnection?: any; createConnection?: () => any },
+    input: { getConnection?: QueryFn; createConnection?: () => DriverConnection },
     isolationLevel?: IsolationLevel,
   ) {
-    let connection: any;
+    let connection!: DriverConnection;
     if (input.getConnection) {
       const getConnection = input.getConnection;
-      connection = await new Promise<any>((resolve, reject) => {
-        getConnection(function (err: any, connection: any) {
+      connection = await new Promise<DriverConnection>((resolve, reject) => {
+        getConnection(function (err: any, connection: DriverConnection) {
           return err ? reject(err) : resolve(connection);
         });
       });
@@ -509,7 +533,7 @@ export function createPatch(mysql: any) {
         });
       });
     }
-    return new Promise<any>((resolve, reject) => {
+    return new Promise<DriverConnection>((resolve, reject) => {
       connection.beginTransaction((err: any) => {
         err ? reject(err) : resolve(connection);
       });

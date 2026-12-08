@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Patches `mysql`/`mysql2` drivers so each test runs in a transaction that rolls back afterwards. Published entry points are the build output `mysql/`, `mysql2/` and `prisma/` (built from `src/mysql`, `src/mysql2`, `src/prisma`; gitignored — the `prepare` script compiles them on install/publish, never commit them). The `prisma` entry is a Prisma 7 driver adapter that delegates to the patched `mysql2` driver.
+Patches `mysql`/`mysql2` drivers so each test runs in a transaction that rolls back afterwards. Published entry points are the build output `mysql/`, `mysql2/` and `prisma/` (built from `src/mysql`, `src/mysql2`, `src/prisma`, with shared code in `src/core` compiled to `core/` which both driver entries require; gitignored — the `prepare` script compiles them on install/publish, never commit them). The `prisma` entry is a Prisma 7 driver adapter that delegates to the patched `mysql2` driver.
 
 ## Commands (Makefile)
 
@@ -8,7 +8,7 @@ Patches `mysql`/`mysql2` drivers so each test runs in a transaction that rolls b
 - `make lint` / `make lint_fix` — eslint over `src/ test/`
 - `make check_ts` — `tsc --noEmit`
 - `make test_coverage` — jest with coverage
-- `make build` — lint + compile `mysql/`, `mysql2/` and `prisma/` (run after any `src/` change; output is gitignored)
+- `make build` — lint + compile `mysql/`, `mysql2/`, `prisma/` and shared `core/` (run after any `src/` change; output is gitignored)
 - `make ci` — lint, typecheck, coverage, build (swaps in `test/mysql.config.ci.json`; CI only)
 
 ## Test database

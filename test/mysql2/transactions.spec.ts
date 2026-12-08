@@ -158,6 +158,30 @@ describe('[mysql2]: queries with transaction', () => {
     await rollback();
   });
 
+  it('rollback is rejected when committed sibling queries would be lost', async () => {
+    ({ rollback } = await startTransaction());
+    const trx1 = await mysqlClient.beginTransaction();
+    const trx2 = await mysqlClient.beginTransaction();
+    await trx1.query(
+      `INSERT INTO ${dbName}.employee SET first_name='Sib1', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await trx2.query(
+      `INSERT INTO ${dbName}.employee SET first_name='Sib2', last_name='Test', age=35, sex='man', income=23405`,
+    );
+    await trx2.commit();
+
+    const err = await trx1.rollback().catch((e) => e);
+    expect(err).toBeInstanceOf(ParallelTransactionConflictError);
+
+    await trx1.commit();
+    const result: { first_name: string }[] = await mysqlClient.query(
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name LIKE 'Sib%'`,
+    );
+    expect(result.map((row) => row.first_name).sort()).toEqual(['Sib1', 'Sib2']);
+
+    await rollback();
+  });
+
   it('startTransaction discards leftover transaction of a failed test', async () => {
     ({ rollback } = await startTransaction());
     const trx = await mysqlClient.beginTransaction();
