@@ -1,16 +1,10 @@
 import mysql from 'mysql';
 import { createPatch } from '../core/patch';
-import { IsolationLevel } from '../core/lib';
 
 export { MySQLTransactionTestError, ParallelTransactionConflictError } from '../core/errors';
 
-const patch = createPatch(mysql);
+const patch = createPatch<string | mysql.QueryOptions>(mysql);
 
-export const startTransaction: (opts?: {
-  isolationLevel?: IsolationLevel;
-  onQuery?: (input: string | mysql.QueryOptions) => void;
-}) => Promise<{ rollback: () => Promise<void> }> = patch.startTransaction;
-
-export const unPatch: () => Promise<void> = patch.unPatch;
-
-export const setDebug: (debugMode: boolean) => void = patch.setDebug;
+export const startTransaction = patch.startTransaction;
+export const unPatch = patch.unPatch;
+export const setDebug = patch.setDebug;
