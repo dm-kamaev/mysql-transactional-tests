@@ -23,10 +23,10 @@ type Mysql2Entry = {
     isolationLevel?: IsolationLevel;
     onQuery?: (input: string | mysql.QueryOptions) => void;
   }): Promise<{ rollback(): Promise<void> }>;
-  unPatch(): void;
+  unPatch(): Promise<void>;
   setDebug(debugMode: boolean): void;
   MySQLTransactionTestError: new (message: string) => Error;
-  ParallelTransactionConflictError: new (savepointId: number, otherSavepointId: number) => Error;
+  ParallelTransactionConflictError: new (savepointId: number, otherSavepointId: number | null) => Error;
 };
 
 // Loads the mysql2 entry for its driver patch (all queries join the per-test transaction) and shared API.

@@ -19,6 +19,7 @@ export interface DriverConnection {
 
 export interface DriverPool {
   getConnection: QueryFn;
+  end?: QueryFn;
 }
 
 export interface DriverModule {
@@ -56,7 +57,19 @@ export function createPatch<Q = any>(mysql: DriverModule) {
   mysql.createPool = function (config: any) {
     const pool = createPoolOrigin(config);
     const getConnectionOrigin = pool.getConnection.bind(pool);
-    patchedPools.push({ pool, getConnectionOrigin });
+    const entry = { pool, getConnectionOrigin };
+    patchedPools.push(entry);
+    // pools are held for unPatch; drop ended ones so the array does not grow forever
+    const endOrigin = pool.end?.bind(pool);
+    if (endOrigin) {
+      pool.end = function (...args: any[]) {
+        const index = patchedPools.indexOf(entry);
+        if (index >= 0) {
+          patchedPools.splice(index, 1);
+        }
+        return endOrigin(...args);
+      };
+    }
 
     pool.getConnection = async function (cb: any) {
       if (!patchActivated) {
@@ -70,15 +83,20 @@ export function createPatch<Q = any>(mysql: DriverModule) {
           return cb(err, null);
         }
       }
+      // rollbackGlobalTrx may have run while ensureGlobalTrx was in flight
+      const trxConnection = globalTrxConnection;
+      if (!trxConnection) {
+        return cb(new MySQLTransactionTestError('Not found transaction'), null);
+      }
 
       const proxyConnection: Record<string, any> = {};
       // Rest operator can't copy properties from prototype of object
-      const keys = getAllPropsOfObj(globalTrxConnection);
+      const keys = getAllPropsOfObj(trxConnection);
       keys.forEach((el) => {
-        proxyConnection[el] = (globalTrxConnection as any)[el];
+        proxyConnection[el] = (trxConnection as any)[el];
       });
 
-      proxyConnection.query = function (...input: any[]) {
+      assignQueryFn(proxyConnection as DriverConnection, function (...input: any[]) {
         const firstParam = input[0];
         const sql: string = extractSqlQuery(firstParam);
         const cb = input.at(-1);
@@ -93,11 +111,11 @@ export function createPatch<Q = any>(mysql: DriverModule) {
           return this;
         } else {
           options.onQuery!(input[0]);
-          const result = queryTrx!.apply(globalTrxConnection, input as any);
+          const result = queryTrx!.apply(trxConnection, input as any);
           trxTracker.markPlainWork();
           return result;
         }
-      };
+      });
 
       proxyConnection.beginTransaction = function (...input: any[]) {
         if (!globalTrxConnection) {
@@ -129,7 +147,7 @@ export function createPatch<Q = any>(mysql: DriverModule) {
               isTrxBegun = true;
               options.onQuery!(input[0]);
               logger('[Fake transaction]: Query', input[0]);
-              const result = queryTrx!.apply(globalTrxConnection, input as any);
+              const result = queryTrx!.apply(trxConnection, input as any);
               trxTracker.markQuery(record);
               return result;
             });
@@ -155,19 +173,28 @@ export function createPatch<Q = any>(mysql: DriverModule) {
             proxyConnection!.rollback(cb);
             return this;
           } else {
-            const result = queryTrx!.apply(globalTrxConnection, input as any);
+            const result = queryTrx!.apply(trxConnection, input as any);
             if (!__sql__) {
               trxTracker.markQuery(record);
             }
             return result;
           }
         };
+        assignQueryFn(proxyConnection as DriverConnection, proxyConnection.query);
 
         proxyConnection.commit = function (...input: any[]) {
           logger('==== FAKE commit ====');
+          if (!isTrxBegun) {
+            // the savepoint was never issued (no queries ran): nothing to release
+            const cb = input.at(-1);
+            if (typeof cb === 'function') {
+              return cb(null);
+            }
+            return;
+          }
           trxTracker.closeSavepoint(savepointId);
           const output = addCustomSql('release', input, savepointId);
-          return proxyConnection.query.apply(globalTrxConnection, output as any);
+          return proxyConnection.query.apply(trxConnection, output as any);
         };
 
         proxyConnection.rollback = function (...input: any[]) {
@@ -182,7 +209,15 @@ export function createPatch<Q = any>(mysql: DriverModule) {
           }
           trxTracker.deleteSavepoint(savepointId);
           const output = addCustomSql('rollback', input, savepointId);
-          return proxyConnection.query.apply(globalTrxConnection, output as any);
+          if (!isTrxBegun) {
+            // the savepoint was never issued (no queries ran): nothing to undo
+            const cb = output.at(-1);
+            if (typeof cb === 'function') {
+              return cb();
+            }
+            return;
+          }
+          return proxyConnection.query.apply(trxConnection, output as any);
         };
 
         const cb = input.at(-1);
@@ -314,6 +349,15 @@ export function createPatch<Q = any>(mysql: DriverModule) {
 
       connection.commit = function (...input: any[]) {
         logger('==== FAKE commit ====');
+        if (!isTrxBegun) {
+          // the savepoint was never issued (no queries ran): nothing to release
+          assignQueryFn(connection, queryBeforeStartTrx);
+          const cb = input.at(-1);
+          if (typeof cb === 'function') {
+            return cb(null);
+          }
+          return;
+        }
         trxTracker.closeSavepoint(savepointId);
         const output = addCustomSql('release', input, savepointId);
         const cbOrigin = output[output.length - 1];
@@ -361,8 +405,12 @@ export function createPatch<Q = any>(mysql: DriverModule) {
         // if transaction wasn't started (nothing queries were executed)
         // but already call "rollback" then we call only callback (mikroORM use case)
         if (!isTrxBegun) {
+          assignQueryFn(connection, queryBeforeStartTrx);
           const cb = output.at(-1);
-          return cb();
+          if (typeof cb === 'function') {
+            return cb();
+          }
+          return;
         } else {
           return globalTrxConnection!.query.apply(globalTrxConnection, output as any);
         }
@@ -477,7 +525,8 @@ export function createPatch<Q = any>(mysql: DriverModule) {
       return queryOrigin.apply(globalTrxConnection, input as any);
     };
 
-    globalTrxConnection.query = function (...input: any[]) {
+    // mysql2's execute must go through the same interception as query
+    assignQueryFn(globalTrxConnection, function (...input: any[]) {
       const firstParam = input[0];
       const __sql__ = firstParam && firstParam.__sql__;
       if (__sql__) {
@@ -498,7 +547,7 @@ export function createPatch<Q = any>(mysql: DriverModule) {
         logger('[Connection]: query: ', firstParam);
         return queryTrx!.apply(globalTrxConnection, input as any);
       }
-    };
+    });
   }
 
   async function createGlobalTrx(

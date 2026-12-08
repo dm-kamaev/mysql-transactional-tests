@@ -11,5 +11,10 @@ module.exports = {
   coveragePathIgnorePatterns: ['test/client', 'test/prisma/generated'],
   // automock: false,
   // setupFilesAfterEnv: ['./test/jest-setup.ts'],
-  coverageReporters: ['json-summary', 'text', 'lcov']
+  coverageReporters: ['json-summary', 'text', 'lcov'],
+  coverageThreshold: {
+    global: {
+      statements: 80,
+    },
+  },
 };

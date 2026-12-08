@@ -1,7 +1,7 @@
 {
   "name": "mysql-transactional-tests",
   "version": "1.0.3",
-  "description": "Wraps each test in transaction for mysql database (driver `mysql` and `mysql2`)",
+  "description": "Wraps each test in a transaction for MySQL (drivers `mysql` and `mysql2`, plus a Prisma 7 driver adapter): every query runs in one global transaction rolled back after the test, so all database changes disappear without cleanup",
   "scripts": {
     "test": "make test",
     "prepare": "make build"
@@ -30,7 +30,17 @@
     "prisma driver adapter",
     "mysql test",
     "mysql2 test",
-    "test"
+    "test",
+    "testing",
+    "database testing",
+    "test isolation",
+    "rollback per test",
+    "savepoint",
+    "mariadb",
+    "rails transactional tests",
+    "jest",
+    "vitest",
+    "mocha"
   ],
   "repository": {
     "type": "git",

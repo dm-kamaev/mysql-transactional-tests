@@ -175,4 +175,25 @@ describe('[mysql2]: rollback to savepoint (createConnection)', () => {
     consoleError.mockRestore();
     connection.end();
   });
+
+  it('empty transaction: commit and rollback do not issue savepoint SQL', async () => {
+    const queries: unknown[] = [];
+    ({ rollback } = await startTransaction({ onQuery: (q) => queries.push(q) }));
+    const connection = mysql.createConnection(mysqlConfig);
+    const begin = () =>
+      new Promise<void>((resolve, reject) => connection.beginTransaction((err) => (err ? reject(err) : resolve())));
+    const commit = () =>
+      new Promise<void>((resolve, reject) => connection.commit((err) => (err ? reject(err) : resolve())));
+    const rollbackTrx = () =>
+      new Promise<void>((resolve, reject) => connection.rollback((err) => (err ? reject(err) : resolve())));
+
+    await begin();
+    await expect(commit()).resolves.toBeUndefined();
+    await begin();
+    await expect(rollbackTrx()).resolves.toBeUndefined();
+
+    expect(queries).toEqual([]);
+
+    connection.end();
+  });
 });

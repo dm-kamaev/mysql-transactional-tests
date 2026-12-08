@@ -197,4 +197,39 @@ describe('[mysql2]: queries with transaction', () => {
 
     await rollback();
   });
+
+  it('insert via execute: commit', async () => {
+    ({ rollback } = await startTransaction());
+    const trx = await mysqlClient.beginTransaction();
+    await new Promise<void>((resolve, reject) => {
+      trx.connection.execute(
+        `INSERT INTO ${dbName}.employee SET first_name='Exec', last_name='Test', age=35, sex='man', income=23405`,
+        (err) => (err ? reject(err) : resolve()),
+      );
+    });
+    await trx.commit();
+
+    const result: { first_name: string }[] = await mysqlClient.query(
+      `SELECT first_name FROM ${dbName}.employee WHERE first_name='Exec'`,
+    );
+    expect(result).toHaveLength(1);
+
+    await rollback();
+
+    const result2 = await mysqlClient.query(`SELECT * FROM ${dbName}.employee WHERE first_name='Exec'`);
+    expect(result2).toHaveLength(0);
+  });
+
+  it('empty transaction: commit and rollback do not issue savepoint SQL', async () => {
+    const queries: unknown[] = [];
+    ({ rollback } = await startTransaction({ onQuery: (q) => queries.push(q) }));
+    const trx1 = await mysqlClient.beginTransaction();
+    await expect(trx1.commit()).resolves.toBeUndefined();
+    const trx2 = await mysqlClient.beginTransaction();
+    await expect(trx2.rollback()).resolves.toBeUndefined();
+
+    expect(queries).toEqual([]);
+
+    await rollback();
+  });
 });
